@@ -11,7 +11,7 @@ import type { Spec } from './kernel-core';
 import { textRects } from './textfont';
 import { parseDxf } from './dxf-import';
 import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
-import { filletLineArc, filletArcArc } from './fillet-arc';
+import { filletLineArc, filletArcArc, chamferCurves } from './fillet-arc';
 import { nearestOnArc, SketchPat, SketchSrc, Entity, Feature, P, filletCorner, chamferCorner, chamferDistAngle, trimLine, extendLine, splitLine, buildGeometry, snap, outline, toSTL, volume, resolveLoops, circle3, incircleOfLines, arcTangentFrom, splineSample } from './geometry';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -360,10 +360,18 @@ sk.addEventListener('pointerdown', (e) => {
   if (tool === 'sfil' || tool === 'sch1' || tool === 'sch2' || tool === 'sch3') {
     const isCh = tool !== 'sfil'; const nm = isCh ? 'Chamfer' : 'Fillet';
     const tol = (14 * devicePixelRatio) / cam.s; let best: P | null = null; let bd = tol;
-    for (const e of sketch) if (e.t === 'line' || (!isCh && e.t === 'arc')) for (const q of [e.a, e.b]) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { ...q }; } }
-    if (!best) { msg(nm + ': click a corner where two lines meet' + (isCh ? '.' : ' (or a line meets an arc).')); return; }
+    for (const e of sketch) if (e.t === 'line' || e.t === 'arc') for (const q of [e.a, e.b]) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { ...q }; } }
+    if (!best) { msg(nm + ': click a corner where two lines, a line and an arc, or two arcs meet.'); return; }
     const at = (q: P) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6;
     const arcsHere = sketch.filter((e) => e.t === 'arc' && (at(e.a) || at(e.b)));
+    if (isCh && arcsHere.length) {
+      if (tool !== 'sch1') { msg('Chamfer with an arc corner supports only the equal-distance Chamfer (the "Chamfer =" tool). Two-distance and angle chamfers on arcs are not built.'); return; }
+      const lnsC = sketch.filter((e) => e.t === 'line' && (at(e.a) || at(e.b)));
+      if (arcsHere.length + lnsC.length !== 2) { msg('Chamfer: exactly two curves (line or arc) must meet at that corner.'); return; }
+      if (arcsHere.some((q) => usedByCon(q)) || lnsC.some((q) => usedByCon(q))) { msg('Chamfer: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
+      chmPt = best; chmStage = 0; filPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+      const inp = $<HTMLInputElement>('dimin'); inp.value = '2'; msg('Chamfer distance (mm): straight distance from the corner to each trim point. Type it, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
+    }
     if (!isCh && arcsHere.length) {
       const lns = sketch.filter((e) => e.t === 'line' && (at(e.a) || at(e.b)));
       const arcArc = arcsHere.length === 2 && lns.length === 0;
@@ -585,7 +593,18 @@ const commitChamfer = () => {
   try {
     if (!(v > 0)) throw new Error('The value must be greater than 0.');
     if (chmStage === 0 && tool !== 'sch1') { chmV1 = v; chmStage = 1; const inp = $<HTMLInputElement>('dimin'); inp.value = tool === 'sch2' ? '3' : '45'; msg(tool === 'sch2' ? 'Chamfer distance 2 (mm, along the second line): type it, then OK or Enter.' : 'Chamfer angle (degrees from the first line): type it, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return; }
-    const ls = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - P0.x, q.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'line' }>[];
+    const ls0 = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - P0.x, q.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'line' }>[];
+    const arcs0 = sketch.filter((e) => e.t === 'arc' && (Math.hypot(e.a.x - P0.x, e.a.y - P0.y) < 1e-6 || Math.hypot(e.b.x - P0.x, e.b.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'arc' }>[];
+    if (arcs0.length) {
+      if (ls0.length + arcs0.length !== 2 || tool !== 'sch1') throw new Error('Chamfer: this corner is not supported.');
+      const cur = [...ls0, ...arcs0]; const farOf = (l: Extrude_L) => (Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6 ? l.b : l.a);
+      const sd = (e: Entity) => (e.t === 'line' ? { line: farOf(e as Extrude_L) } : { arc: { a: (e as Extract<Entity, { t: 'arc' }>).a, b: (e as Extract<Entity, { t: 'arc' }>).b, m: (e as Extract<Entity, { t: 'arc' }>).m } });
+      const f = chamferCurves(P0, sd(cur[0]), sd(cur[1]), v);
+      [[cur[0], f.s1], [cur[1], f.s2]].forEach(([e, o]) => { const E = e as Entity; const O = o as { lineEnd?: P; arc?: { a: P; b: P; m: P } }; if (O.lineEnd) { const l = E as Extrude_L; if (Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6) l.a = { ...O.lineEnd }; else l.b = { ...O.lineEnd }; } else if (O.arc) { const A = E as Extract<Entity, { t: 'arc' }>; A.a = { ...O.arc.a }; A.b = { ...O.arc.b }; A.m = { ...O.arc.m }; } });
+      sketch.push({ t: 'line', a: { ...f.t1 }, b: { ...f.t2 } } as Entity); msg(`Chamfer ${+v.toFixed(3)} mm added at the curved corner. Joined by position only (no stored relation), so later edits to one piece do not move the others.`); props();
+      chmPt = null; chmStage = 0; $('dimbox').style.display = 'none'; draw(); return;
+    }
+    const ls = ls0;
     const far = (l: Extrude_L) => (Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6 ? l.b : l.a);
     const d1 = tool === 'sch1' ? v : chmV1; const d2 = tool === 'sch1' ? v : tool === 'sch2' ? v : chamferDistAngle(P0, far(ls[0]), far(ls[1]), chmV1, v);
     const f = chamferCorner(P0, far(ls[0]), far(ls[1]), d1, d2);
