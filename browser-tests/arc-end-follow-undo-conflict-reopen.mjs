@@ -70,7 +70,7 @@ ok('E4 the tangent was applied AND the arc end is still on the line end',/Tangen
 ok('E4 the join relation is still stored',(await a.C()).includes('aend'));
 console.log('E4 tangent applied?',/Tangent applied/.test(m4));
 
-{const nt=await p.$$eval('.arcnote',e=>e.map(x=>x.textContent)),dt=await p.$$eval('.arcdof',e=>e.map(x=>x.textContent));console.log('NOTE',JSON.stringify(nt),JSON.stringify(dt));ok('G the arc row lists the end join in its note and tally',nt.length===1&&nt[0].includes('end point on a line end point')&&nt[0].includes('other end is NOT constrained')&&dt[0].includes('1 end on a line end')&&dt[0].includes('1 tangent to a line')&&dt[0].includes('Arc DOF: NOT solved yet'));}
+{const nt=await p.$$eval('.arcnote',e=>e.map(x=>x.textContent)),dt=await p.$$eval('.arcdof',e=>e.map(x=>x.textContent));console.log('NOTE',JSON.stringify(nt),JSON.stringify(dt));ok('G the arc row lists the end join in its note and tally',nt.length===1&&nt[0].includes('end point on a line end point')&&nt[0].includes('other end is NOT constrained')&&dt[0].includes('1 end on a line end')&&dt[0].includes('1 tangent to a line')&&dt[0].includes('Arc DOF (all arcs together'));}
 // F: a never-extruded sketch in progress: save, reopen, it must come back with its shapes and relations
 const file=await save(p,'aend-pending.json');
 p=await open(file);a=api(p);
