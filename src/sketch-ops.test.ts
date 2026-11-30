@@ -71,3 +71,14 @@ near((stretchEntity(el, { x0: 0, y0: 0, x1: 50, y1: 50 }, 3, 1) as any).ell.c.x,
   for (const bad of ['', '1', '1,2,3', 'a,b', '1,2\nx', '1e9,0']) { let th = false; try { parsePointList(bad); } catch { th = true; } eq(th, true, 'points refused: ' + JSON.stringify(bad)); }
   eq(parsePointList('1e2, .5')[0], { x: 100, y: 0.5 }, 'points: exponent and leading dot');
 }
+
+{ // block text
+  const { textRects } = await import('./textfont');
+  const r = textRects('I', 0, 0, 7); if (r.length !== 7) { console.error('FAIL text I rect count', r.length); process.exit(1); }
+  const top = r.filter((q) => q.y1 === 7); if (top.length !== 1 || top[0].x0 !== 0 || top[0].x1 !== 5) { console.error('FAIL text I top bar', JSON.stringify(top)); process.exit(1); }
+  const ar = textRects('AB', 10, 20, 14); const minx = Math.min(...ar.map((q) => q.x0)), maxy = Math.max(...ar.map((q) => q.y1)), miny = Math.min(...ar.map((q) => q.y0));
+  if (Math.abs(minx - 10) > 1e-9 || Math.abs(maxy - 34) > 1e-9 || Math.abs(miny - 20) > 1e-9) { console.error('FAIL text bounds', minx, miny, maxy); process.exit(1); }
+  for (const bad of ['', 'a#', 'x'.repeat(41)]) { let th = false; try { textRects(bad, 0, 0, 7); } catch { th = true; } if (!(th || bad === 'a#' && false)) { console.error('FAIL text refused', bad); process.exit(1); } }
+  let th2 = false; try { textRects('A', 0, 0, 0); } catch { th2 = true; } if (!th2) { console.error('FAIL text height 0'); process.exit(1); }
+  console.log('ok block text: I has 7 rects, bounds exact, bad input refused');
+}
