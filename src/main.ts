@@ -176,11 +176,13 @@ function dimApply(e: Entity, w: Dim['w'], v: number) {
   }
 }
 const dimText = (d: Dim) => { const v = dimValue(d.e, d.w); return (d.w === 'dia' ? '\u00D8' : d.w === 'rad' ? 'R' : '') + (+v.toFixed(3)) + (d.x ? ' = ' + d.x : ''); };
+let refImg: { img: HTMLImageElement; w: number; h: number; name: string } | null = null; // session-only reference image (not saved in the file)
 function draw() {
   refreshPats();
   if (mode !== 'sketch') return;
   ck();
   const dpr = devicePixelRatio; ctx.clearRect(0, 0, sk.width, sk.height);
+  if (refImg) { const p0 = toScreen({ x: 0, y: 0 }), p1 = toScreen({ x: refImg.w, y: refImg.h }); ctx.save(); ctx.globalAlpha = 0.5; ctx.drawImage(refImg.img, Math.min(p0.x, p1.x), Math.min(p0.y, p1.y), Math.abs(p1.x - p0.x), Math.abs(p1.y - p0.y)); ctx.restore(); }
   const g = grid(); ctx.lineWidth = 1; ctx.strokeStyle = '#dfe3ea';
   const a = toWorld(0, sk.height), b = toWorld(sk.width, 0);
   for (let x = Math.floor(a.x / g) * g; x <= b.x; x += g) { const s = toScreen({ x, y: 0 }); ctx.beginPath(); ctx.moveTo(s.x, 0); ctx.lineTo(s.x, sk.height); ctx.stroke(); }
@@ -937,6 +939,17 @@ const insAcad = document.getElementById('insacad'); if (insAcad) insAcad.onclick
   inp.click();
 };
 const skipTxt = (sk: Record<string, number>) => { const k = Object.keys(sk); return k.length ? ' Not read (skipped): ' + k.map((x) => `${x} x${sk[x]}`).join(', ') + '.' : ''; };
+const insImg = document.getElementById('insimg'); if (insImg) insImg.onclick = () => {
+  if (mode !== 'sketch') { msg('Image: start or open a sketch first.'); return; }
+  if (refImg && window.confirm(`Remove the reference image "${refImg.name}"? (OK removes it, Cancel lets you pick another one)`)) { refImg = null; draw(); msg('Reference image removed.'); return; }
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp,image/gif';
+  inp.onchange = () => { const f = inp.files?.[0]; if (!f) return; if (f.size > 8 * 1024 * 1024) { msg('Image: the file is larger than 8 MB. Nothing was added.'); return; }
+    const ws = window.prompt('Image: width of the picture in mm (its lower-left corner goes at the origin)', '100'); if (ws === null) return; const wmm = parseFloat(ws); if (!(wmm > 0) || wmm > 1e5) { msg('Image: the width must be a number above 0. Nothing was added.'); return; }
+    const url = URL.createObjectURL(f); const img = new Image();
+    img.onload = () => { refImg = { img, w: wmm, h: wmm * (img.naturalHeight / img.naturalWidth), name: f.name }; draw(); msg(`Image: ${f.name} placed as a 50% see-through reference (${wmm} mm wide, ${+(refImg.h).toFixed(2)} mm high). It is NOT saved in the file and not part of the profile; use it to trace.`); };
+    img.onerror = () => { URL.revokeObjectURL(url); msg('Image: that file could not be read as a picture. Nothing was added.'); }; img.src = url; };
+  inp.click();
+};
 const insTxt = document.getElementById('instxt'); if (insTxt) insTxt.onclick = () => {
   if (mode !== 'sketch') { msg('Text: start or open a sketch first.'); return; }
   const t = window.prompt('Text: type the text (A-Z, 0-9, space, - and .). It is built from a simple block font, not a TrueType font.'); if (t === null) return;
@@ -1092,7 +1105,7 @@ async function load(text: string) {
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
 }
-(window as any).__cad = { bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
+(window as any).__cad = { refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
