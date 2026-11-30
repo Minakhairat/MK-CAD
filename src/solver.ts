@@ -2,6 +2,7 @@
 import { make_gcs_wrapper } from '@salusoft89/planegcs';
 import wasmUrl from '@salusoft89/planegcs/dist/planegcs_dist/planegcs.wasm?url';
 import { solveLines, L, Con } from './solver-core';
+import * as core from './solver-core';
 import { solveCircles, circleFixedMarks, C, CCon } from './circle-solver-core';
 export type { Con, L };
 let w: Promise<unknown> | null = null;
@@ -22,6 +23,14 @@ export async function dofSketch(lines: L[], cons: Con[]): Promise<number> {
   const map = (x?: L) => (x ? cp[lines.indexOf(x)] : undefined);
   const cc = cons.filter((c) => lines.includes(c.l) && (!c.m || lines.includes(c.m)) && (!c.n || lines.includes(c.n))).map((c) => ({ ...c, l: map(c.l) as L, ...(c.m ? { m: map(c.m) as L } : {}), ...(c.n ? { n: map(c.n) as L } : {}) }));
   return solveLines((await w) as never, cp, cc);
+}
+/** Number of redundant line constraints (constraints that add nothing) under the given constraints. Works on copies. 0 when the solve fails (a conflict is refused at creation). */
+export async function redundantSketch(lines: L[], cons: Con[]): Promise<number> {
+  if (!w) w = make_gcs_wrapper(wasmUrl).catch((e) => { w = null; throw e; });
+  const cp = lines.map((l) => ({ a: { ...l.a }, b: { ...l.b } }));
+  const map = (x?: L) => (x ? cp[lines.indexOf(x)] : undefined);
+  const cc = cons.filter((c) => lines.includes(c.l) && (!c.m || lines.includes(c.m)) && (!c.n || lines.includes(c.n))).map((c) => ({ ...c, l: map(c.l) as L, ...(c.m ? { m: map(c.m) as L } : {}), ...(c.n ? { n: map(c.n) as L } : {}) }));
+  try { solveLines((await w) as never, cp, cc); return core.lastRedundant; } catch { return 0; }
 }
 
 /** Per line: true when the line cannot move at all under the line constraints (fixing it would remove no degree of freedom). Works on copies. */
