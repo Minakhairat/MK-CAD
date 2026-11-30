@@ -52,8 +52,8 @@ console.log('S1html',(await p.$eval('#props',e=>e.innerHTML)).slice(0,900));awai
 // edit Sketch2
 await dbl('Sketch2');
 r=await rows();console.log(JSON.stringify(r));
-ok('after the source changed the projected rows say STALE',r.filter(t=>t.includes('STALE')).length===4);
-await p.screenshot({path:'/tmp/prj-stale.png'});
+const m0=await a.msg();console.log('open msg',m0);ok('reopening Sketch2 refreshed the projected copy automatically: no STALE rows, 4 current rows',r.filter(t=>t.includes('matches the source now')).length===4&&!r.some(t=>t.includes('STALE')));ok('message says Project Geometry updated',/Project Geometry updated/.test(m0));const L1=await lines();ok('auto-refreshed copy is 50 wide before any click',L1.some(l=>l.includes(50)));
+await p.screenshot({path:'/downloads/prj-assoc-live.png'});
 await p.click('#prjbtn');await w(800);
 console.log('msg',await a.msg());
 const L2=await lines();console.log(JSON.stringify(L2));
