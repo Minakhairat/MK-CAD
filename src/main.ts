@@ -9,6 +9,7 @@ import { solveArcs } from './arc-solver-core';
 import { computeBodies, stepOf, loadKernel, Body as KBody } from './kernel';
 import type { Spec } from './kernel-core';
 import { textRects } from './textfont';
+import { parseDxf } from './dxf-import';
 import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
 import { filletLineArc } from './fillet-arc';
 import { nearestOnArc, SketchPat, SketchSrc, Entity, Feature, P, filletCorner, chamferCorner, chamferDistAngle, trimLine, extendLine, splitLine, buildGeometry, snap, outline, toSTL, volume, resolveLoops, circle3, incircleOfLines, arcTangentFrom, splineSample } from './geometry';
@@ -927,6 +928,15 @@ $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
 $('clear').onclick = () => { pats = []; cons = []; sketch = []; polyPts = []; draw(); props(); };
 $('fin2').onclick = () => $('finish').click();
+const insAcad = document.getElementById('insacad'); if (insAcad) insAcad.onclick = () => {
+  if (mode !== 'sketch') { msg('ACAD: start or open a sketch first.'); return; }
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.dxf';
+  inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return;
+    try { const r = parseDxf(await f.text()); if (!r.shapes.length) { msg('ACAD: no LINE, CIRCLE, ARC or LWPOLYLINE shapes found.' + skipTxt(r.skipped)); return; }
+      ck(); for (const q of r.shapes) sketch.push(q as unknown as Entity); props(); draw(); msg(`ACAD: ${r.shapes.length} shapes added from ${f.name} (${r.unitNote}).` + skipTxt(r.skipped)); } catch (er) { msg((er as Error).message); } };
+  inp.click();
+};
+const skipTxt = (sk: Record<string, number>) => { const k = Object.keys(sk); return k.length ? ' Not read (skipped): ' + k.map((x) => `${x} x${sk[x]}`).join(', ') + '.' : ''; };
 const insTxt = document.getElementById('instxt'); if (insTxt) insTxt.onclick = () => {
   if (mode !== 'sketch') { msg('Text: start or open a sketch first.'); return; }
   const t = window.prompt('Text: type the text (A-Z, 0-9, space, - and .). It is built from a simple block font, not a TrueType font.'); if (t === null) return;
