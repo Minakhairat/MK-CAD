@@ -35,7 +35,7 @@ const dofT=()=>p.$$eval('.arcdof',e=>e.map(x=>x.textContent));
 await a.tool('arc');await a.click(10,0);await a.click(0,10);await a.click(10,10);await p.keyboard.press('Escape');await w(300);
 let n=await note();console.log(n);
 ok('arc row shows that nothing is stored and DOF note',n.length===1&&n[0].includes('No arc constraint')&&n[0].includes('A tally of stored relations is shown below'));
-{const d=await dofT();console.log(d);ok('free arc: 0 relations stored and arc DOF NOT solved yet',d.length===1&&d[0].includes('0 tangent to a line, 0 concentric, 0 equal radius')&&d[0].includes('Arc DOF: NOT solved yet')&&!/of 5/.test(d[0]));}
+{const d=await dofT();console.log(d);ok('free arc: 0 relations stored and arc DOF NOT solved yet',d.length===1&&d[0].includes('0 tangent to a line, 0 concentric, 0 equal radius')&&d[0].includes('Arc DOF (all arcs together')&&!/of 5/.test(d[0]));}
 await a.tool('line');await a.click(20,5);await a.click(30,15);await p.keyboard.press('Escape');await w(200);
 await a.tool('ctanarc');await a.click(0,10);await w(100);
 const [lx,ly]=[25,10];await a.click(lx,ly);await w(1500);console.log(await a.msg());
