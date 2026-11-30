@@ -1008,13 +1008,44 @@ $('ppwpsave').onclick = () => {
   workPlanes.push({ n: name, p: base, o, r: (parseInt((document.getElementById('pprot') as HTMLSelectElement).value, 10) || 0) % 4, f: (document.getElementById('ppflip') as HTMLInputElement).checked });
   (document.getElementById('ppwpname') as HTMLInputElement).value = ''; renderWP(); msg(`Work Plane "${name}" saved (${base}, offset ${o} mm). It is stored in the file.`);
 };
-$('startsk').onclick = () => { editing = null; renderWP(); $('pp').classList.add('show'); };
+$('startsk').onclick = () => { facePick = false; editing = null; renderWP(); $('pp').classList.add('show'); };
 const pickPlane = (p: PlaneId) => { $('pp').classList.remove('show'); const keptPlane = pending ? curPlane : null, keptOr = pending ? curOrient : null; if (!pending) { curPlane = p; { const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement | null)?.value ?? '0'); curOff = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0; } const ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; curOrient = { r: ((ro ? parseInt(ro.value, 10) || 0 : 0) % 4) as 0 | 1 | 2 | 3, f: !!fl?.checked }; } const asked = (document.getElementById('pprot') as HTMLSelectElement | null); const askOr = { r: asked ? (parseInt(asked.value, 10) || 0) % 4 : 0, f: !!(document.getElementById('ppflip') as HTMLInputElement | null)?.checked }; startSketch(); if (keptPlane && (keptPlane !== p || (keptOr && ((keptOr.r ?? 0) !== askOr.r || !!keptOr.f !== askOr.f)))) msg(`Resuming the saved unfinished sketch: it keeps its own plane (${keptPlane}${keptOr && (keptOr.r || keptOr.f) ? ', rotated/flipped' : ''}). The plane you picked was not used. Finish or cancel it first to start on a different plane.`); };
 $('ppxy').onclick = () => pickPlane('XY');
 const ppxz = document.getElementById('ppxz'), ppyz = document.getElementById('ppyz');
 if (ppxz) ppxz.onclick = () => pickPlane('XZ');
 if (ppyz) ppyz.onclick = () => pickPlane('YZ');
 $('ppx').onclick = () => $('pp').classList.remove('show');
+/** Sketch on a face: ray -> flat face lying in an X, Y or Z plane -> the sketch plane/offset/flip that reproduces it (outward normal = sketch normal). */
+type FaceHit = { plane: PlaneId; off: number; flip: boolean; text: string };
+function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
+  group.updateMatrixWorld(true);
+  const hits = rc.intersectObjects(group.children.filter((o) => (o as THREE.Mesh).isMesh), false);
+  const h = hits[0]; if (!h || !h.face) return 'No part under that point. Click a flat face of the part.';
+  const mesh = h.object as THREE.Mesh, g = mesh.geometry as THREE.BufferGeometry;
+  const n = h.face.normal.clone().transformDirection(mesh.matrixWorld);
+  if (rc.ray.direction.dot(n) > 0) n.negate(); // outward = toward the viewer
+  const nat = g.getAttribute('normal');
+  if (nat) { for (const vi of [h.face.a, h.face.b, h.face.c]) { const vn = new THREE.Vector3().fromBufferAttribute(nat as THREE.BufferAttribute, vi).transformDirection(mesh.matrixWorld); if (Math.abs(vn.dot(n)) < 0.9999) return 'That face is curved. Only flat faces parallel to the X, Y or Z planes can be sketched on.'; } }
+  const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)]; const k = ax.findIndex((v) => v > 0.9999);
+  if (k < 0) return 'That flat face is not parallel to the X, Y or Z plane. Only axis-parallel faces can be sketched on for now.';
+  const v0 = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute, h.face.a).applyMatrix4(mesh.matrixWorld);
+  const c = Math.round([v0.x, v0.y, v0.z][k] * 1e5) / 1e5; const sgn = [n.x, n.y, n.z][k] > 0 ? 1 : -1;
+  // plane normals: XY +Z, YZ +X, XZ -Y. A flipped plane has the opposite normal and world coordinate = -offset along it.
+  const plane: PlaneId = k === 2 ? 'XY' : k === 0 ? 'YZ' : 'XZ'; const base = k === 1 ? -1 : 1; const flip = sgn !== base;
+  const off = (flip ? -1 : 1) * base * c;
+  return { plane, off: off === 0 ? 0 : off, flip, text: `${'XYZ'[k]} = ${c} mm, facing ${sgn > 0 ? '+' : '-'}${'XYZ'[k]}` };
+}
+let facePick = false;
+const startOnFace = (r: FaceHit) => { const po = document.getElementById('ppoff') as HTMLInputElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null, ro = document.getElementById('pprot') as HTMLSelectElement | null; if (po) po.value = String(r.off); if (fl) fl.checked = r.flip; if (ro) ro.value = '0'; pickPlane(r.plane); msg(`Sketch started on the face (${r.text}): plane ${r.plane}${r.flip ? ' flipped' : ''}, offset ${r.off} mm.`); };
+{ const pf = document.getElementById('ppface'); if (pf) pf.onclick = () => { if (pending) { msg('An unfinished sketch exists. Finish or cancel it before starting one on a face.'); return; } if (!features.length) { msg('There is no part yet. Make a feature first.'); return; } $('pp').classList.remove('show'); editing = null; facePick = true; msg('Click a flat face of the part to sketch on it. Click Start 2D Sketch again to choose a plane instead.'); }; }
+let fpDown: { x: number; y: number } | null = null;
+v3.addEventListener('pointerdown', (e) => { fpDown = { x: e.clientX, y: e.clientY }; });
+v3.addEventListener('pointerup', (e) => {
+  if (!facePick || !fpDown || Math.hypot(e.clientX - fpDown.x, e.clientY - fpDown.y) > 5) return;
+  const r = v3.getBoundingClientRect(); const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera3);
+  const f = faceFromRay(rc); if (typeof f === 'string') { msg(f); return; } facePick = false; startOnFace(f);
+});
+
 function editFeature(i: number) { if (isMod(features[i].kind)) { editMod(i); return; } editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; curOff = features[i].off ?? 0; const prjNote = startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.` + (prjNote ? ' ' + prjNote : '')); }
 $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
@@ -1197,7 +1228,7 @@ async function load(text: string) {
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
 }
-(window as any).__cad = { lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
+(window as any).__cad = { faceAt: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => faceFromRay(new THREE.Raycaster(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize())), lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
