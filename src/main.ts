@@ -957,9 +957,30 @@ function restoreSrc(s: SketchSrc) {
   cons = s.cons.map((c) => ({ k: c.k as Con['k'], l: sketch[c.l] as unknown as L, ...(c.m !== undefined ? { m: sketch[c.m] as unknown as L } : {}), ...(c.n !== undefined ? { n: sketch[c.n] as unknown as L } : {}), ...(c.v !== undefined ? { v: c.v } : {}) }));
   for (const c of cons) { if ((c.k as string) !== 'pcoin') continue; const pe = c.l as unknown as PointE, ln = c.m as unknown as { a: P; b: P }; if (!pe?.p || !ln?.a) continue; const q = (c.v ?? 0) ? ln.b : ln.a; pcoinLast.set(c, { pt: { ...pe.p }, end: { x: q.x, y: q.y } }); }
 }
-function startSketch(from?: Entity[], src?: SketchSrc | null) { pats = []; selE = []; hist = []; redoS = []; cons = []; dims = []; params = []; conPick = null; conEnd = null; sketch = from ? clone(from) : pending ? clone(pending) : [];
+/** Associative Project Geometry: when a sketch is opened, projected copies whose source feature changed are replaced by the current projection, unless a projected line or circle has constraints or dimensions (then it stays and is flagged STALE). Returns a message when something changed or was blocked. */
+function autoRefreshProjections(): string | null {
+  if (mode !== 'sketch') return null;
+  const upto = editing !== null ? editing : features.length;
+  const st = projectionStatus(sketch, features as unknown as FeatLike[], upto, curPlane, curOrient);
+  const stale = [...st.entries()].filter(([, v]) => v.state === 'stale').map(([k]) => k);
+  if (!stale.length) return null;
+  const blocked: number[] = []; let replaced = 0, added = 0; const rd = (v: number) => Math.round(v * 1e6) / 1e6;
+  for (const tag of stale) {
+    const old = sketch.filter((e) => e.prj === tag);
+    if (old.some((e) => usedByCon(e))) { blocked.push(tag); continue; }
+    const f = features[tag - 1]; if (!f) continue;
+    sketch = sketch.filter((e) => !old.includes(e)); replaced += old.length;
+    for (const e of projectEdges(extrudeEdges(f as unknown as FeatLike), curPlane, curOrient)) { const c = clone(e); if (c.t === 'line') { c.a = { x: rd(c.a.x), y: rd(c.a.y) }; c.b = { x: rd(c.b.x), y: rd(c.b.y) }; } else if (c.t === 'circle') { c.c = { x: rd(c.c.x), y: rd(c.c.y) }; c.r = rd(c.r); } c.prj = tag; sketch.push(c); added++; }
+  }
+  if (replaced || added) { ck(); props(); draw(); }
+  const parts: string[] = [];
+  if (replaced || added) parts.push(`Project Geometry updated: its source feature changed, so ${replaced} old projected shape(s) were replaced by ${added} current one(s).`);
+  if (blocked.length) parts.push(`Projected shapes from Feature ${blocked.join(', ')} are STALE but have constraints or dimensions, so they were NOT updated.`);
+  return parts.join(' ');
+}
+function startSketch(from?: Entity[], src?: SketchSrc | null): string | null { pats = []; selE = []; hist = []; redoS = []; cons = []; dims = []; params = []; conPick = null; conEnd = null; sketch = from ? clone(from) : pending ? clone(pending) : [];
   if (src) restoreSrc(src); else if (!from && pending && pendingSrc) restoreSrc(pendingSrc);
-  if (!from) { /* keep pendingSrc only while the pending sketch stays */ } else pendingSrc = null; if (!from && pending) pending = null; polyPts = []; setMode('sketch'); msg('Sketch: draw shapes or enter exact sizes, then Finish Sketch.'); }
+  if (!from) { /* keep pendingSrc only while the pending sketch stays */ } else pendingSrc = null; if (!from && pending) pending = null; polyPts = []; setMode('sketch'); msg('Sketch: draw shapes or enter exact sizes, then Finish Sketch.'); const ar = autoRefreshProjections(); if (ar) msg(ar); return ar; }
 $('startsk').onclick = () => { editing = null; $('pp').classList.add('show'); };
 const pickPlane = (p: PlaneId) => { $('pp').classList.remove('show'); const keptPlane = pending ? curPlane : null, keptOr = pending ? curOrient : null; if (!pending) { curPlane = p; const ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; curOrient = { r: ((ro ? parseInt(ro.value, 10) || 0 : 0) % 4) as 0 | 1 | 2 | 3, f: !!fl?.checked }; } const asked = (document.getElementById('pprot') as HTMLSelectElement | null); const askOr = { r: asked ? (parseInt(asked.value, 10) || 0) % 4 : 0, f: !!(document.getElementById('ppflip') as HTMLInputElement | null)?.checked }; startSketch(); if (keptPlane && (keptPlane !== p || (keptOr && ((keptOr.r ?? 0) !== askOr.r || !!keptOr.f !== askOr.f)))) msg(`Resuming the saved unfinished sketch: it keeps its own plane (${keptPlane}${keptOr && (keptOr.r || keptOr.f) ? ', rotated/flipped' : ''}). The plane you picked was not used. Finish or cancel it first to start on a different plane.`); };
 $('ppxy').onclick = () => pickPlane('XY');
@@ -967,7 +988,7 @@ const ppxz = document.getElementById('ppxz'), ppyz = document.getElementById('pp
 if (ppxz) ppxz.onclick = () => pickPlane('XZ');
 if (ppyz) ppyz.onclick = () => pickPlane('YZ');
 $('ppx').onclick = () => $('pp').classList.remove('show');
-function editFeature(i: number) { if (isMod(features[i].kind)) { editMod(i); return; } editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.`); }
+function editFeature(i: number) { if (isMod(features[i].kind)) { editMod(i); return; } editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; const prjNote = startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.` + (prjNote ? ' ' + prjNote : '')); }
 $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
 $('clear').onclick = () => { pats = []; cons = []; sketch = []; polyPts = []; draw(); props(); };
@@ -1286,6 +1307,6 @@ document.getElementById('prjbtn')?.addEventListener('click', () => {
     for (const e of projectEdges(ed, curPlane, curOrient)) { const c = clone(e); if (c.t === 'line') { c.a = { x: rd(c.a.x), y: rd(c.a.y) }; c.b = { x: rd(c.b.x), y: rd(c.b.y) }; } else if (c.t === 'circle') { c.c = { x: rd(c.c.x), y: rd(c.c.y) }; c.r = rd(c.r); } c.prj = i + 1; if (have.has(nk(c, i + 1))) continue; sketch.push(c); if (c.t === 'line') lines++; else circles++; }
   }
   ck(); props(); draw();
-  msg(lines + circles ? `Project Geometry: ${lines} line(s), ${circles} circle(s) from Feature ${idx.map((i) => i + 1).join(', ')}${refreshed ? ` (replaced ${refreshed} stale projected shape(s))` : ''}. STATIC COPY: does NOT update if the feature changes; it is flagged STALE in Properties when it differs.${skipped ? ' ' + skipped + ' arc/ellipse/spline skipped.' : ''}` : 'Project Geometry: nothing new to add (already projected, or the profile lies edge-on to this plane).');
+  msg(lines + circles ? `Project Geometry: ${lines} line(s), ${circles} circle(s) from Feature ${idx.map((i) => i + 1).join(', ')}${refreshed ? ` (replaced ${refreshed} stale projected shape(s))` : ''}. It refreshes automatically when the sketch is opened again after the source feature changed (unless the projected shapes have constraints or dimensions: then it is flagged STALE and kept).${skipped ? ' ' + skipped + ' arc/ellipse/spline skipped.' : ''}` : 'Project Geometry: nothing new to add (already projected, or the profile lies edge-on to this plane).');
 });
 document.getElementById('prmbtn')?.addEventListener('click', () => { if (mode !== 'sketch') { msg('Parameters: start or edit a sketch first.'); return; } prmBox.style.display = prmBox.style.display === 'none' ? 'block' : 'none'; if (prmBox.style.display !== 'none') refreshPrm(); });
