@@ -8,7 +8,7 @@ import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
 import { computeBodies, stepOf, loadKernel, Body as KBody } from './kernel';
 import type { Spec } from './kernel-core';
-import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep } from './sketch-ops';
+import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
 import { filletLineArc } from './fillet-arc';
 import { nearestOnArc, SketchPat, SketchSrc, Entity, Feature, P, filletCorner, chamferCorner, chamferDistAngle, trimLine, extendLine, splitLine, buildGeometry, snap, outline, toSTL, volume, resolveLoops, circle3, incircleOfLines, arcTangentFrom, splineSample } from './geometry';
 
@@ -926,6 +926,11 @@ $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
 $('clear').onclick = () => { pats = []; cons = []; sketch = []; polyPts = []; draw(); props(); };
 $('fin2').onclick = () => $('finish').click();
+const insPts = document.getElementById('inspts'); if (insPts) insPts.onclick = () => {
+  if (mode !== 'sketch') { msg('Insert Points: start or open a sketch first.'); return; }
+  const t = window.prompt('Insert Points: one point per line (or separated by ;) as X,Y in mm. Example: 10,5; 20,5; 20,15'); if (t === null) return;
+  try { const ps = parsePointList(t); ck(); for (const q of ps) sketch.push({ t: 'point', p: { x: q.x, y: q.y } } as unknown as Entity); props(); draw(); msg(`Insert Points: ${ps.length} point marker${ps.length > 1 ? 's' : ''} added (typed coordinates, not snapped). Markers only, not part of the profile.`); } catch (er) { msg((er as Error).message); }
+};
 $('finish').onclick = () => {
   if (!sketch.length) { editing = null; setMode('model'); msg('Empty sketch discarded.'); return; }
   let src: SketchSrc | null = null;
