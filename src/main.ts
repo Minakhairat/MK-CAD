@@ -8,6 +8,7 @@ import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
 import { computeBodies, stepOf, loadKernel, Body as KBody } from './kernel';
 import type { Spec } from './kernel-core';
+import { textRects } from './textfont';
 import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
 import { filletLineArc } from './fillet-arc';
 import { nearestOnArc, SketchPat, SketchSrc, Entity, Feature, P, filletCorner, chamferCorner, chamferDistAngle, trimLine, extendLine, splitLine, buildGeometry, snap, outline, toSTL, volume, resolveLoops, circle3, incircleOfLines, arcTangentFrom, splineSample } from './geometry';
@@ -926,6 +927,12 @@ $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
 $('clear').onclick = () => { pats = []; cons = []; sketch = []; polyPts = []; draw(); props(); };
 $('fin2').onclick = () => $('finish').click();
+const insTxt = document.getElementById('instxt'); if (insTxt) insTxt.onclick = () => {
+  if (mode !== 'sketch') { msg('Text: start or open a sketch first.'); return; }
+  const t = window.prompt('Text: type the text (A-Z, 0-9, space, - and .). It is built from a simple block font, not a TrueType font.'); if (t === null) return;
+  const hs = window.prompt('Text: letter height in mm', '10'); if (hs === null) return; const h = parseFloat(hs);
+  try { const rs = textRects(t, 0, 0, h); ck(); for (const q of rs) sketch.push({ t: 'rect', a: { x: q.x0, y: q.y0 }, b: { x: q.x1, y: q.y1 } } as unknown as Entity); props(); draw(); msg(`Text "${t.toUpperCase()}" added at the origin as ${rs.length} closed rectangles (block font). Select and Move them to place the text.`); } catch (er) { msg((er as Error).message); }
+};
 const insPts = document.getElementById('inspts'); if (insPts) insPts.onclick = () => {
   if (mode !== 'sketch') { msg('Insert Points: start or open a sketch first.'); return; }
   const t = window.prompt('Insert Points: one point per line (or separated by ;) as X,Y in mm. Example: 10,5; 20,5; 20,15'); if (t === null) return;
