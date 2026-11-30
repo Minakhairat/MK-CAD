@@ -3,7 +3,7 @@ import { extrudeEdges, projectEdges, projectionStatus, FeatLike } from './projec
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { toOBJ, toSTEP, toDXF } from './exporters';
-import { solveSketch, solveCircleSketch, dofSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
+import { solveSketch, solveCircleSketch, dofSketch, redundantSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
 import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
 import { computeBodies, stepOf, loadKernel, Body as KBody } from './kernel';
@@ -85,7 +85,7 @@ function applyArcRels() {
   for (const c of cons) { if ((c.k as string) !== 'aend') continue; const arc = c.l as unknown as Entity, ln = c.m as unknown as Entity; if (!sketch.includes(arc) || !sketch.includes(ln) || arc.t !== 'arc' || ln.t !== 'line') continue; const v = c.v ?? 0, q = (v & 1) ? ln.b : ln.a, o2 = (v >> 1 & 1) ? arc.b : arc.a;
     if (Math.hypot(o2.x - q.x, o2.y - q.y) > 1e-6) throw new Error('The arc end can no longer stay on its line end because of another arc constraint. Nothing was kept.'); }
 }
-let dofVal: number | null = null, dofSeq = 0, dofFixed = new Set<L>();
+let dofRed = 0; let dofVal: number | null = null, dofSeq = 0, dofFixed = new Set<L>();
 let dofCircFixed = new Set<Entity>(), dofCircSeq = 0;
 function refreshCircDof() { const cs = sketch.filter((e) => e.t === 'circle') as unknown as { c: P; r: number }[]; const n = ++dofCircSeq; const set = (nm: Set<Entity>) => { const same = nm.size === dofCircFixed.size && [...nm].every((x) => dofCircFixed.has(x)); if (!same) { dofCircFixed = nm; draw(); } };
   const cc = cons.filter((c) => ['tanlc', 'tancc', 'conc', 'eqr', 'rad'].includes(c.k as string)); if (!cs.length || !cc.length) { set(new Set()); return; }
@@ -104,10 +104,11 @@ function arcDofText(): { t: string; ok: boolean } | null {
   for (const d of dims) { const ai = arcs.indexOf(d.e as Extract<Entity, { t: 'arc' }>); if (ai < 0 || (d.w !== 'rad' && d.w !== 'dia')) continue; const a = arcs[ai]; const k3 = circle3(a.a, a.b, a.m); if (!k3) continue; rels.push({ k: 'rad', arc: ai, value: k3.r }); }
   try { const r = arcDof(arcs, rels); return { ok: r.dof === 0 && r.redundant === 0, t: `Arcs: ${r.dof} DOF left of ${r.params} (lines held fixed; relations and radius/diameter dimensions counted, other arc dimensions not counted)` + (r.redundant ? ` · ${r.redundant} redundant relation${r.redundant > 1 ? 's' : ''} (adds nothing, or touches exactly at an end)` : '') }; } catch { return null; }
 }
+function lineDofText(): string | null { if (dofVal === null) return null; return (dofVal === 0 ? 'Lines: fully constrained (0 DOF)' : `Lines: ${dofVal} DOF left (end points; circles and arcs not counted)`) + (dofRed ? ` · ${dofRed} redundant constraint${dofRed > 1 ? 's' : ''} (add nothing)` : ''); }
 function refreshDof() { refreshCircDof(); const ls = sketch.filter((e) => e.t === 'line') as L[]; const n = ++dofSeq; if (!ls.length) { if (dofVal !== null) { dofVal = null; draw(); } return; }
   const lc = cons.filter((c) => LINE_KINDS.includes(c.k));
   (lc.length ? dofLineMarks(ls, lc) : Promise.resolve(ls.map(() => false))).then((mk) => { if (n !== dofSeq) return; const nm = new Set<L>(); ls.forEach((l, i) => { if (mk[i]) nm.add(l); }); const same = nm.size === dofFixed.size && [...nm].every((x) => dofFixed.has(x)); if (!same) { dofFixed = nm; draw(); } }, () => undefined);
-  dofSketch(ls, lc).then((d) => d >= 0 ? d : null, () => null).then((d) => { if (n !== dofSeq) return; if (d !== dofVal) { dofVal = d; draw(); } }); }
+  Promise.all([dofSketch(ls, lc).then((d) => d >= 0 ? d : null, () => null), redundantSketch(ls, lc)]).then(([d, rr0]) => { if (n !== dofSeq) return; const rr = d === null ? 0 : rr0; if (d !== dofVal || rr !== dofRed) { dofVal = d; dofRed = rr; draw(); } }); }
 /** Persistent Point-on-end relation (kind 'pcoin'): the Point marker follows the chosen end point of a line, re-applied after every solve. */
 const pcoinLast = new WeakMap<object, { pt: P; end: P }>(); let pcoinDriven = false; let pcoinBusy = false;
 function applyPointRels() {
@@ -205,7 +206,7 @@ function draw() {
   ctx.strokeStyle = '#d33'; ctx.beginPath(); ctx.moveTo(0, o.y); ctx.lineTo(sk.width, o.y); ctx.stroke();
   ctx.strokeStyle = '#2a2'; ctx.beginPath(); ctx.moveTo(o.x, 0); ctx.lineTo(o.x, sk.height); ctx.stroke();
   if (dofCircFixed.size) { ctx.font = `${12 * dpr}px sans-serif`; ctx.fillStyle = '#1a7f37'; ctx.fillText('Green square on a circle: its constraints fix it, with the lines held where they are now (the lines themselves may still be free)', 10 * dpr, (dofVal !== null ? 38 : 20) * dpr); }
-  if (dofVal !== null) { ctx.font = `${12 * dpr}px sans-serif`; ctx.fillStyle = dofVal === 0 ? '#1a7f37' : '#34506f'; ctx.fillText(dofVal === 0 ? 'Lines: fully constrained (0 DOF)' : `Lines: ${dofVal} DOF left (end points; circles and arcs not counted)`, 10 * dpr, 20 * dpr); }
+  if (dofVal !== null) { ctx.font = `${12 * dpr}px sans-serif`; ctx.fillStyle = dofVal === 0 ? '#1a7f37' : '#34506f'; ctx.fillText(lineDofText() ?? '', 10 * dpr, 20 * dpr); }
   { const ad = arcDofText(); if (ad) { ctx.font = `${12 * dpr}px sans-serif`; ctx.fillStyle = ad.ok ? '#1a7f37' : '#34506f'; ctx.fillText(ad.t, 10 * dpr, 36 * dpr); } }
   ctx.fillStyle = '#d33'; ctx.font = `${11 * dpr}px sans-serif`; const ax = sketchAxesWorld(curPlane, curOrient); ctx.fillText('X (' + ax.x + ')', sk.width - 70 * dpr, o.y - 4 * dpr); ctx.fillStyle = '#2a2'; ctx.fillText('Y (' + ax.y + ')', o.x + 5 * dpr, 14 * dpr); ctx.fillStyle = '#34506f'; ctx.fillText(`${curPlane} plane, normal ${ax.n}`, 8 * dpr, sk.height - 8 * dpr);
   ctx.strokeStyle = '#1f6fd1'; ctx.lineWidth = 2 * dpr;
@@ -1168,7 +1169,7 @@ async function load(text: string) {
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
 }
-(window as any).__cad = { arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
+(window as any).__cad = { lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
