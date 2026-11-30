@@ -28,7 +28,7 @@ const MATS: [string, number, string][] = [['Generic (placeholder, not a real mat
 const matName = () => MATS[matIdx][0];
 let filPt: P | null = null; let filR = 2; let chmPt: P | null = null; let chmStage = 0; let chmV1 = 0;
 type Dim = { e: Entity; w: 'len' | 'dia' | 'rad' | 'w' | 'h'; pos: P; x?: string; v?: number };
-let dims: Dim[] = []; let params: Param[] = [];
+let dims: Dim[] = []; let params: Param[] = []; let gparams: Param[] = []; // model parameters: copied into each NEW sketch (not live-linked)
 let dimTarget: { e: Entity; w: Dim['w']; pos: P } | null = null;
 let segPts: P[] = []; // line chain start / arc clicks in progress
 let hover: P | null = null;
@@ -658,6 +658,10 @@ function refreshPrm() {
     r.append(mk(q.name, '70px', (t) => changeParams(params.map((x, j) => (j === i ? { ...x, name: t.trim() } : x)), 'Name changed.')), mk(q.expr, '110px', (t) => changeParams(params.map((x, j) => (j === i ? { ...x, expr: t } : x)), 'Parameter updated.')), val, del); prmBox.append(r); });
   if (bad) { const e = document.createElement('div'); e.textContent = bad; e.style.color = '#b00020'; prmBox.append(e); }
   const add = document.createElement('button'); add.textContent = 'Add parameter'; add.onclick = () => { let n = 1; while (params.some((q) => q.name === 'p' + n)) n++; changeParams([...params, { name: 'p' + n, expr: '10' }], `Parameter p${n} added (10).`); }; prmBox.append(add);
+  const sh = document.createElement('button'); sh.id = 'prmshare'; sh.textContent = 'Save as model parameters'; sh.title = 'Each NEW sketch starts with these. Existing sketches keep their own values.'; sh.style.marginLeft = '6px';
+  sh.onclick = () => { try { resolveParams(params); } catch (er) { msg('Not saved: ' + (er as Error).message); return; } gparams = params.map((q) => ({ ...q })); msg(`${gparams.length} model parameter(s) saved. Each NEW sketch starts with a copy; existing sketches keep their own values (not live-linked).`); };
+  prmBox.append(sh);
+  if (gparams.length) { const g = document.createElement('div'); g.id = 'prmgl'; g.style.cssText = 'margin-top:6px;font-size:11px;color:#34506f'; g.textContent = 'Model parameters: ' + gparams.map((q) => `${q.name}=${q.expr}`).join(', '); prmBox.append(g); }
 }
 /** Try a new parameter list: it must resolve and every expression dimension must still apply. Otherwise nothing changes. */
 function changeParams(next: Param[], okMsg: string) {
@@ -982,7 +986,7 @@ function autoRefreshProjections(): string | null {
   if (blocked.length) parts.push(`Projected shapes from Feature ${blocked.join(', ')} are STALE but have constraints or dimensions, so they were NOT updated.`);
   return parts.join(' ');
 }
-function startSketch(from?: Entity[], src?: SketchSrc | null): string | null { pats = []; selE = []; hist = []; redoS = []; cons = []; dims = []; params = []; conPick = null; conEnd = null; sketch = from ? clone(from) : pending ? clone(pending) : [];
+function startSketch(from?: Entity[], src?: SketchSrc | null): string | null { pats = []; selE = []; hist = []; redoS = []; cons = []; dims = []; params = !from && !pending ? gparams.map((q) => ({ ...q })) : []; conPick = null; conEnd = null; sketch = from ? clone(from) : pending ? clone(pending) : [];
   if (src) restoreSrc(src); else if (!from && pending && pendingSrc) restoreSrc(pendingSrc);
   if (!from) { /* keep pendingSrc only while the pending sketch stays */ } else pendingSrc = null; if (!from && pending) pending = null; polyPts = []; setMode('sketch'); msg('Sketch: draw shapes or enter exact sizes, then Finish Sketch.'); const ar = autoRefreshProjections(); if (ar) msg(ar); return ar; }
 function renderWP(): void {
@@ -1170,7 +1174,7 @@ $('bt').onclick = () => $('browser').classList.toggle('open');
 /** The sketch being drawn right now, so Save and the autosave keep it. A new sketch is stored as the pending sketch; the edit of an existing Sketch feature is stored as an optional 'draft'. */
 const liveSketch = () => { if (mode !== 'sketch' || !sketch.length) return null; let src: SketchSrc | null = null; try { src = snapshotSrc(); } catch { src = null; } return { ents: clone(sketch), src }; };
 const serialize = () => { const live = liveSketch(); const liveNew = live && editing === null ? live : null; const draft = live && editing !== null ? { i: editing, sketch: live.ents, ...(live.src ? { src: live.src } : {}) } : null; const pend = liveNew ? liveNew.ents : pending; const pSrc = liveNew ? liveNew.src : pendingSrc; return serialize0(pend, pSrc, draft); };
-const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}) });
+const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}), ...(gparams.length ? { gp: gparams } : {}) });
 async function load(text: string) {
   let d: any;
   try { d = JSON.parse(text); if (!d || !Array.isArray(d.features)) throw new Error('bad'); } catch { msg('Open failed: this is not a valid MK CAD file. The current model was kept.'); return; }
@@ -1189,6 +1193,7 @@ async function load(text: string) {
   } else { features = loaded; }
   oldFeatures.forEach((f) => f.geo.dispose()); oldShown?.forEach((x) => x.geo.dispose());
   workPlanes = Array.isArray(d.wps) ? d.wps.filter((w: any) => w && typeof w.n === 'string' && ['XY', 'XZ', 'YZ'].includes(w.p) && typeof w.o === 'number' && isFinite(w.o)).slice(0, 50).map((w: any) => ({ n: String(w.n).slice(0, 40), p: w.p, o: w.o, r: [0, 1, 2, 3].includes(w.r) ? w.r : 0, f: !!w.f })) : [];
+  gparams = []; if (Array.isArray(d.gp)) { const g = d.gp.filter((q: any) => q && typeof q.name === 'string' && typeof q.expr === 'string').slice(0, 50).map((q: any) => ({ name: q.name, expr: q.expr })); try { resolveParams(g); gparams = g; } catch { gparams = []; } }
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
 }
