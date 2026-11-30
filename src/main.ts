@@ -11,7 +11,7 @@ import type { Spec } from './kernel-core';
 import { textRects } from './textfont';
 import { parseDxf } from './dxf-import';
 import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
-import { filletLineArc } from './fillet-arc';
+import { filletLineArc, filletArcArc } from './fillet-arc';
 import { nearestOnArc, SketchPat, SketchSrc, Entity, Feature, P, filletCorner, chamferCorner, chamferDistAngle, trimLine, extendLine, splitLine, buildGeometry, snap, outline, toSTL, volume, resolveLoops, circle3, incircleOfLines, arcTangentFrom, splineSample } from './geometry';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -366,8 +366,9 @@ sk.addEventListener('pointerdown', (e) => {
     const arcsHere = sketch.filter((e) => e.t === 'arc' && (at(e.a) || at(e.b)));
     if (!isCh && arcsHere.length) {
       const lns = sketch.filter((e) => e.t === 'line' && (at(e.a) || at(e.b)));
-      if (arcsHere.length !== 1 || lns.length !== 1) { msg('Fillet: a line-arc corner needs exactly one line and one arc meeting there (arc-arc is not built).'); return; }
-      if (usedByCon(lns[0]) || usedByCon(arcsHere[0])) { msg('Fillet: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
+      const arcArc = arcsHere.length === 2 && lns.length === 0;
+      if (!arcArc && (arcsHere.length !== 1 || lns.length !== 1)) { msg('Fillet: a corner needs exactly one line and one arc, or exactly two arcs, meeting there.'); return; }
+      if (arcsHere.some((q) => usedByCon(q)) || lns.some((q) => usedByCon(q))) { msg('Fillet: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
       filPt = best; chmPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px'; return;
     }
     const n = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6)).length;
@@ -543,6 +544,13 @@ const commitFillet = () => {
   try {
     const ls = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - P0.x, q.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'line' }>[];
     const arcE = sketch.find((e) => e.t === 'arc' && (Math.hypot(e.a.x - P0.x, e.a.y - P0.y) < 1e-6 || Math.hypot(e.b.x - P0.x, e.b.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'arc' }> | undefined;
+    const arcsAt = sketch.filter((e) => e.t === 'arc' && (Math.hypot(e.a.x - P0.x, e.a.y - P0.y) < 1e-6 || Math.hypot(e.b.x - P0.x, e.b.y - P0.y) < 1e-6)) as Extract<Entity, { t: 'arc' }>[];
+    if (arcsAt.length === 2 && ls.length === 0) {
+      const [A1, A2] = arcsAt; const g = filletArcArc(P0, A1, A2, r);
+      A1.a = { ...g.arc1.a }; A1.b = { ...g.arc1.b }; A1.m = { ...g.arc1.m }; A2.a = { ...g.arc2.a }; A2.b = { ...g.arc2.b }; A2.m = { ...g.arc2.m };
+      sketch.push({ t: 'arc', ...g.fillet }); filR = r; msg(`Fillet R${+r.toFixed(3)} mm added between two arcs. The pieces are joined by position only (no stored relation yet), so editing one arc later does not move the others.`); props();
+      filPt = null; $('dimbox').style.display = 'none'; draw(); return;
+    }
     if (arcE) {
       if (ls.length !== 1) throw new Error('Fillet: a line-arc corner needs exactly one line and one arc.');
       const l = ls[0]; const lf = Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6 ? l.b : l.a;
