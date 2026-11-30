@@ -59,3 +59,43 @@ export function filletLineArc(p: P, lineFar: P, arc: Arc, r: number): { lineEnd:
   const newArc: Arc = atA ? { a: c.t2, b: arc.b, m: mid } : { a: arc.a, b: c.t2, m: mid };
   return { lineEnd: c.t1, arc: newArc, fillet: { a: c.t1, b: c.t2, m: fm } };
 }
+
+type ArcInfo = { k: { c: P; r: number }; far: P; dirFromP: number; span: number; atA: boolean; arc: Arc };
+function arcInfo(p: P, arc: Arc): ArcInfo {
+  const k = circle3(arc.a, arc.b, arc.m); if (!k) throw new Error('Arc is degenerate.');
+  const atA = dist(arc.a, p) < 1e-6, atB = dist(arc.b, p) < 1e-6; if (!atA && !atB) throw new Error('An arc does not end at the corner.');
+  const far = atA ? arc.b : arc.a; const angC = (q: P) => Math.atan2(q.y - k.c.y, q.x - k.c.x);
+  const ccwFromA = norm(angC(arc.m) - angC(arc.a)) <= norm(angC(arc.b) - angC(arc.a));
+  const dirFromP = atA ? (ccwFromA ? 1 : -1) : (ccwFromA ? -1 : 1);
+  return { k, far, dirFromP, span: norm(dirFromP * (angC(far) - angC(p))), atA, arc };
+}
+/** Round the corner where two arcs meet at p (an end point of both). Circle of radius r tangent to both arcs' circles, touching inside both arcs, nearest to the corner. Returns both shortened arcs and the fillet arc. Throws a readable message when none fits. */
+export function filletArcArc(p: P, arc1: Arc, arc2: Arc, r: number): { arc1: Arc; arc2: Arc; fillet: Arc } {
+  if (!(r > 0)) throw new Error('Fillet radius must be greater than 0.');
+  const A = arcInfo(p, arc1), B = arcInfo(p, arc2);
+  const d = dist(A.k.c, B.k.c); if (d < 1e-9) throw new Error('The two arcs are concentric: no fillet between them.');
+  const angOf = (I: ArcInfo, q: P) => Math.atan2(q.y - I.k.c.y, q.x - I.k.c.x);
+  const along = (I: ArcInfo, q: P) => norm(I.dirFromP * (angOf(I, q) - angOf(I, p)));
+  type Cand = { F: P; t1: P; t2: P; dd: number };
+  const cands: Cand[] = [];
+  for (const sA of [1, -1]) for (const sB of [1, -1]) {
+    const ra = A.k.r + sA * r, rb = B.k.r + sB * r; if (ra < 1e-9 || rb < 1e-9) continue;
+    const a = (ra * ra - rb * rb + d * d) / (2 * d), h2 = ra * ra - a * a; if (h2 < 0) continue;
+    const ux = (B.k.c.x - A.k.c.x) / d, uy = (B.k.c.y - A.k.c.y) / d, h = Math.sqrt(h2);
+    for (const sg of [1, -1]) {
+      const F = { x: A.k.c.x + ux * a - uy * h * sg, y: A.k.c.y + uy * a + ux * h * sg };
+      const da = dist(F, A.k.c), db = dist(F, B.k.c); if (da < 1e-9 || db < 1e-9) continue;
+      const t1 = { x: A.k.c.x + ((F.x - A.k.c.x) / da) * A.k.r, y: A.k.c.y + ((F.y - A.k.c.y) / da) * A.k.r };
+      const t2 = { x: B.k.c.x + ((F.x - B.k.c.x) / db) * B.k.r, y: B.k.c.y + ((F.y - B.k.c.y) / db) * B.k.r };
+      const e1 = along(A, t1), e2 = along(B, t2);
+      if (e1 <= 1e-6 || e1 >= A.span - 1e-6 || e2 <= 1e-6 || e2 >= B.span - 1e-6) continue;
+      cands.push({ F, t1, t2, dd: dist(F, p) });
+    }
+  }
+  if (!cands.length) throw new Error('No fillet of that radius fits between the two arcs (try a smaller radius).');
+  cands.sort((x, y) => x.dd - y.dd); const c = cands[0];
+  const a1 = Math.atan2(c.t1.y - c.F.y, c.t1.x - c.F.x), a2 = Math.atan2(c.t2.y - c.F.y, c.t2.x - c.F.x);
+  let dl = norm(a2 - a1); if (dl > Math.PI) dl -= TAU; const fm = { x: c.F.x + r * Math.cos(a1 + dl / 2), y: c.F.y + r * Math.sin(a1 + dl / 2) };
+  const trim = (I: ArcInfo, t: P): Arc => { const aT = angOf(I, t), sp = norm(I.dirFromP * (angOf(I, I.far) - aT)); const am = aT + I.dirFromP * (sp / 2); const mid = { x: I.k.c.x + I.k.r * Math.cos(am), y: I.k.c.y + I.k.r * Math.sin(am) }; return I.atA ? { a: t, b: I.arc.b, m: mid } : { a: I.arc.a, b: t, m: mid }; };
+  return { arc1: trim(A, c.t1), arc2: trim(B, c.t2), fillet: { a: c.t1, b: c.t2, m: fm } };
+}
