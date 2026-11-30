@@ -95,3 +95,16 @@ export function pointEndStep(last: { pt: P; end: P } | undefined, pt: P, end: P,
   const ptMoved = d(pt, last.pt) > 1e-9, endMoved = d(end, last.end) > 1e-9;
   return ptMoved && !endMoved && !lineLocked ? 'drive' : 'follow';
 }
+
+/** Insert Points: parse pasted coordinates. One point per line or per ';', each as "x,y" or "x y". Max 500. Throws a message naming the bad entry; nothing is partly accepted. */
+export function parsePointList(text: string): { x: number; y: number }[] {
+  const parts = text.split(/[\n;]+/).map((s) => s.trim()).filter((s) => s.length > 0);
+  if (!parts.length) throw new Error('Insert Points: no coordinates given. Write one point per line as X,Y in mm.');
+  if (parts.length > 500) throw new Error('Insert Points: at most 500 points at once.');
+  return parts.map((s, i) => {
+    const t = s.split(/[\s,\t]+/).filter((q) => q.length > 0);
+    const nums = t.map((q) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(q) ? Number(q) : NaN));
+    if (t.length !== 2 || nums.some((n) => !Number.isFinite(n) || Math.abs(n) > 1e6)) throw new Error(`Insert Points: entry ${i + 1} ("${s.slice(0, 30)}") is not X,Y in mm. Nothing was added.`);
+    return { x: nums[0], y: nums[1] };
+  });
+}
