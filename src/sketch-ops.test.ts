@@ -1,4 +1,4 @@
-import { moveTf, rotateTf, mirrorTf, transformEntity, offsetEntity, scaleEntity, stretchEntity, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep } from './sketch-ops';
+import { moveTf, rotateTf, mirrorTf, transformEntity, offsetEntity, scaleEntity, stretchEntity, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
 import { circle3, Entity } from './geometry';
 const near = (a: number, b: number, tol: number, m: string) => { if (!(Math.abs(a - b) <= tol)) { console.error('FAIL', m, a, b); process.exit(1); } console.log('ok', m, a.toFixed(4)); };
 const line: Entity = { t: 'line', a: { x: 1, y: 2 }, b: { x: 4, y: 6 } };
@@ -63,4 +63,11 @@ near((stretchEntity(el, { x0: 0, y0: 0, x1: 50, y1: 50 }, 3, 1) as any).ell.c.x,
   r(pointEndStep(last, P1, P1, false), 'follow', 'both moved: the line wins');
   r(pointEndStep(last, P1, P0, true), 'follow', 'line locked (dimension): the Point goes back');
   r(pointEndStep(last, { x: 1e-12, y: 0 }, P0, false), 'follow', 'rounding noise is not a move');
+}
+
+{ // parsePointList
+  const eq = (a: unknown, b: unknown, n: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('FAIL', n, JSON.stringify(a)); process.exit(1); } console.log('ok', n); };
+  eq(parsePointList('1,2\n3 4;5.5,-6'), [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5.5, y: -6 }], 'points: comma, space, semicolon, newline');
+  for (const bad of ['', '1', '1,2,3', 'a,b', '1,2\nx', '1e9,0']) { let th = false; try { parsePointList(bad); } catch { th = true; } eq(th, true, 'points refused: ' + JSON.stringify(bad)); }
+  eq(parsePointList('1e2, .5')[0], { x: 100, y: 0.5 }, 'points: exponent and leading dot');
 }
