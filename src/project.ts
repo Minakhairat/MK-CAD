@@ -4,7 +4,7 @@ import type { Entity, P } from './geometry';
 export type V3 = [number, number, number];
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: number; f?: boolean };
-export type FeatLike = { kind: string; sketch: Entity[]; depth: number; dir?: 'normal' | 'flip' | 'sym'; plane?: Plane; orient?: Orient; op?: string };
+export type FeatLike = { kind: string; sketch: Entity[]; depth: number; dir?: 'normal' | 'flip' | 'sym'; plane?: Plane; orient?: Orient; op?: string; off?: number };
 export type Circle3 = { c: V3; r: number; n: V3 };
 export type Edges3 = { segs: [V3, V3][]; circles: Circle3[]; skipped: number };
 
@@ -32,7 +32,7 @@ const key = (v: number[]) => v.map((q) => (Math.round(q * 1e6) / 1e6 + 0).toFixe
 export function extrudeEdges(f: FeatLike): Edges3 {
   const out: Edges3 = { segs: [], circles: [], skipped: 0 };
   if (f.kind !== 'extrude') return out;
-  const [z0, z1] = span(f.depth, f.dir); const W = (p: P, z: number) => toWorld(f.plane, f.orient, [p.x, p.y, z]);
+  const [z00, z11] = span(f.depth, f.dir); const z0 = z00 + (f.off ?? 0), z1 = z11 + (f.off ?? 0); const W = (p: P, z: number) => toWorld(f.plane, f.orient, [p.x, p.y, z]);
   const verts = new Map<string, P>();
   const seg = (a: P, b: P) => { for (const z of [z0, z1]) out.segs.push([W(a, z), W(b, z)]); verts.set(key([a.x, a.y]), a); verts.set(key([b.x, b.y]), b); };
   for (const e of f.sketch) {
