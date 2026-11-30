@@ -53,3 +53,22 @@ console.log('fillet-arc tests passed');
   for (const [rad, nm] of [[0, 'zero']] as [number, string][]) { let th = false; try { filletArcArc({ x: 10, y: 0 }, a1, a2, rad); } catch { th = true; } t(th, 'refused: ' + nm + ' radius'); }
   let th2 = false; try { filletArcArc({ x: 5, y: 5 }, a1, a2, 2); } catch { th2 = true; } t(th2, 'refused: corner not on the arcs');
 }
+
+{
+  const { chamferCurves } = await import('./fillet-arc');
+  const ok = (c: boolean, m: string) => { if (!c) { console.log('FAIL ' + m); process.exitCode = 1; } else console.log('ok ' + m); };
+  const P0 = { x: 10, y: 0 };
+  const arc = { a: { x: 10, y: 0 }, b: { x: 0, y: 10 }, m: { x: 10 - 10 * Math.SQRT1_2 + 0, y: 0 } };
+  // quarter circle centre (0,0)? use circle centre (0,0) R10: a=(10,0) b=(0,10) m on circle
+  const q = { a: { x: 10, y: 0 }, b: { x: 0, y: 10 }, m: { x: 10 * Math.SQRT1_2, y: 10 * Math.SQRT1_2 } };
+  void arc;
+  const r = chamferCurves(P0, { line: { x: 10, y: -20 } }, { arc: q }, 3);
+  ok(Math.abs(Math.hypot(r.t1.x - 10, r.t1.y) - 3) < 1e-9 && Math.abs(Math.hypot(r.t2.x - 10, r.t2.y) - 3) < 1e-9, 'line-arc: both trim points are 3 from the corner');
+  ok(Math.abs(Math.hypot(r.t2.x, r.t2.y) - 10) < 1e-9, 'line-arc: arc trim point stays on the circle');
+  ok('arc' in r.s2 && Math.abs(Math.hypot(r.s2.arc.m.x, r.s2.arc.m.y) - 10) < 1e-9, 'line-arc: trimmed arc mid on circle');
+  const q2 = { a: { x: 10, y: 0 }, b: { x: 20, y: 10 }, m: { x: 20 - 10 * Math.SQRT1_2, y: 10 * Math.SQRT1_2 } };
+  const r2 = chamferCurves(P0, { arc: q }, { arc: q2 }, 2);
+  ok(Math.abs(Math.hypot(r2.t1.x - 10, r2.t1.y) - 2) < 1e-9 && Math.abs(Math.hypot(r2.t2.x - 10, r2.t2.y) - 2) < 1e-9, 'arc-arc: both trim points 2 from corner');
+  let e = ''; try { chamferCurves(P0, { arc: q }, { arc: q2 }, 100); } catch (x) { e = (x as Error).message; } ok(e.length > 0, 'refused: distance too large for arc');
+  e = ''; try { chamferCurves(P0, { line: { x: 10, y: -2 } }, { arc: q }, 3); } catch (x) { e = (x as Error).message; } ok(e.length > 0, 'refused: distance not shorter than line');
+}
