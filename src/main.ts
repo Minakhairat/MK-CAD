@@ -45,7 +45,7 @@ function sketchAxesWorld(plane: PlaneId, o: { r?: number; f?: boolean }) {
   return { x: nm(map(rot([1, 0, 0]))), y: nm(map(rot([0, 1, 0]))), n: nm(map(rot([0, 0, 1]))) };
 }
 type OrientV = { r?: 0 | 1 | 2 | 3; f?: boolean };
-let curOff = 0; let curOrient: OrientV = {}; // sketch axis orientation of the current sketch
+type WorkPlane = { n: string; p: PlaneId; o: number; r: number; f: boolean }; let workPlanes: WorkPlane[] = []; let curOff = 0; let curOrient: OrientV = {}; // sketch axis orientation of the current sketch
 let curPlane: PlaneId = 'XY'; // plane of the sketch being drawn, edited or waiting for a feature
 let pending: Entity[] | null = null; // finished sketch not yet used by a feature
 let features: Feature[] = [];
@@ -985,7 +985,26 @@ function autoRefreshProjections(): string | null {
 function startSketch(from?: Entity[], src?: SketchSrc | null): string | null { pats = []; selE = []; hist = []; redoS = []; cons = []; dims = []; params = []; conPick = null; conEnd = null; sketch = from ? clone(from) : pending ? clone(pending) : [];
   if (src) restoreSrc(src); else if (!from && pending && pendingSrc) restoreSrc(pendingSrc);
   if (!from) { /* keep pendingSrc only while the pending sketch stays */ } else pendingSrc = null; if (!from && pending) pending = null; polyPts = []; setMode('sketch'); msg('Sketch: draw shapes or enter exact sizes, then Finish Sketch.'); const ar = autoRefreshProjections(); if (ar) msg(ar); return ar; }
-$('startsk').onclick = () => { editing = null; $('pp').classList.add('show'); };
+function renderWP(): void {
+  const box = document.getElementById('ppwp'); if (!box) return; box.textContent = '';
+  workPlanes.forEach((w, i) => {
+    const b = document.createElement('button'); b.textContent = `${w.n} (${w.p}, off ${w.o}${w.r || w.f ? ', rotated/flipped' : ''})`; b.className = 'wpb';
+    b.onclick = () => { (document.getElementById('ppoff') as HTMLInputElement).value = String(w.o); (document.getElementById('pprot') as HTMLSelectElement).value = String(w.r); (document.getElementById('ppflip') as HTMLInputElement).checked = w.f; pickPlane(w.p); };
+    const d = document.createElement('button'); d.textContent = 'x'; d.title = 'Delete this Work Plane (sketches already made on it are unchanged)'; d.className = 'wpd'; d.onclick = () => { workPlanes = workPlanes.filter((_, j) => j !== i); renderWP(); msg(`Work Plane "${w.n}" deleted. Existing sketches keep their own plane.`); };
+    box.append(b, d);
+  });
+  if (!workPlanes.length) box.textContent = 'No Work Planes saved yet.';
+}
+$('ppwpsave').onclick = () => {
+  const name = (document.getElementById('ppwpname') as HTMLInputElement).value.trim(); if (!name || name.length > 40) { msg('Type a Work Plane name (1 to 40 characters).'); return; }
+  if (workPlanes.some((w) => w.n === name)) { msg(`A Work Plane named "${name}" already exists.`); return; }
+  if (workPlanes.length >= 50) { msg('At most 50 Work Planes.'); return; }
+  const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement).value); const o = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0;
+  const base = (document.getElementById('ppwpbase') as HTMLSelectElement).value as PlaneId;
+  workPlanes.push({ n: name, p: base, o, r: (parseInt((document.getElementById('pprot') as HTMLSelectElement).value, 10) || 0) % 4, f: (document.getElementById('ppflip') as HTMLInputElement).checked });
+  (document.getElementById('ppwpname') as HTMLInputElement).value = ''; renderWP(); msg(`Work Plane "${name}" saved (${base}, offset ${o} mm). It is stored in the file.`);
+};
+$('startsk').onclick = () => { editing = null; renderWP(); $('pp').classList.add('show'); };
 const pickPlane = (p: PlaneId) => { $('pp').classList.remove('show'); const keptPlane = pending ? curPlane : null, keptOr = pending ? curOrient : null; if (!pending) { curPlane = p; { const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement | null)?.value ?? '0'); curOff = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0; } const ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; curOrient = { r: ((ro ? parseInt(ro.value, 10) || 0 : 0) % 4) as 0 | 1 | 2 | 3, f: !!fl?.checked }; } const asked = (document.getElementById('pprot') as HTMLSelectElement | null); const askOr = { r: asked ? (parseInt(asked.value, 10) || 0) % 4 : 0, f: !!(document.getElementById('ppflip') as HTMLInputElement | null)?.checked }; startSketch(); if (keptPlane && (keptPlane !== p || (keptOr && ((keptOr.r ?? 0) !== askOr.r || !!keptOr.f !== askOr.f)))) msg(`Resuming the saved unfinished sketch: it keeps its own plane (${keptPlane}${keptOr && (keptOr.r || keptOr.f) ? ', rotated/flipped' : ''}). The plane you picked was not used. Finish or cancel it first to start on a different plane.`); };
 $('ppxy').onclick = () => pickPlane('XY');
 const ppxz = document.getElementById('ppxz'), ppyz = document.getElementById('ppyz');
@@ -1151,7 +1170,7 @@ $('bt').onclick = () => $('browser').classList.toggle('open');
 /** The sketch being drawn right now, so Save and the autosave keep it. A new sketch is stored as the pending sketch; the edit of an existing Sketch feature is stored as an optional 'draft'. */
 const liveSketch = () => { if (mode !== 'sketch' || !sketch.length) return null; let src: SketchSrc | null = null; try { src = snapshotSrc(); } catch { src = null; } return { ents: clone(sketch), src }; };
 const serialize = () => { const live = liveSketch(); const liveNew = live && editing === null ? live : null; const draft = live && editing !== null ? { i: editing, sketch: live.ents, ...(live.src ? { src: live.src } : {}) } : null; const pend = liveNew ? liveNew.ents : pending; const pSrc = liveNew ? liveNew.src : pendingSrc; return serialize0(pend, pSrc, draft); };
-const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}) });
+const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}) });
 async function load(text: string) {
   let d: any;
   try { d = JSON.parse(text); if (!d || !Array.isArray(d.features)) throw new Error('bad'); } catch { msg('Open failed: this is not a valid MK CAD file. The current model was kept.'); return; }
@@ -1169,6 +1188,7 @@ async function load(text: string) {
     shown = bodies; features = loaded;
   } else { features = loaded; }
   oldFeatures.forEach((f) => f.geo.dispose()); oldShown?.forEach((x) => x.geo.dispose());
+  workPlanes = Array.isArray(d.wps) ? d.wps.filter((w: any) => w && typeof w.n === 'string' && ['XY', 'XZ', 'YZ'].includes(w.p) && typeof w.o === 'number' && isFinite(w.o)).slice(0, 50).map((w: any) => ({ n: String(w.n).slice(0, 40), p: w.p, o: w.o, r: [0, 1, 2, 3].includes(w.r) ? w.r : 0, f: !!w.f })) : [];
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
 }
