@@ -50,3 +50,8 @@ console.log('project tests passed');
   const rev = copy.map((e) => (e.t === 'line' ? { ...e, a: e.b, b: e.a } : e));
   ck(projectionStatus(rev as never, [feat(40, 10)], 1, 'XZ', undefined).get(1)?.state === 'current', 'line direction reversed is still current');
 }
+
+// Offset plane: edges of an offset extrude sit at z + off in world space.
+{ const f: any = { kind: 'extrude', sketch: [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 20 } }], depth: 5, off: 30 };
+  const E = extrudeEdges(f); const zs = new Set<number>(); for (const [a, b] of E.segs) { zs.add(Math.round(a[2] * 1e6) / 1e6); zs.add(Math.round(b[2] * 1e6) / 1e6); }
+  const zl = [...zs].sort((a, b) => a - b); near(zl[0], 30, 1e-9, 'offset extrude edges: lowest z 30'); near(zl[zl.length - 1], 35, 1e-9, 'offset extrude edges: highest z 35'); }
