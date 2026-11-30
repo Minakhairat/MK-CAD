@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -55,6 +55,8 @@ export function revolveSolid(R: R, sketch: Entity[]): Replicad.Shape3D {
 /** Sketch axis orientation: turn the sketch x axis by r*90 degrees about the plane normal, and f flips the plane normal (a half turn about the sketch x axis). Proper rotations only. Applied in sketch space, before the plane mapping. */
 export function orientSolid(s: Replicad.Shape3D, o?: Orient): Replicad.Shape3D { let t: any = s; if (o?.r) t = t.rotate(90 * o.r, [0, 0, 0], [0, 0, 1]); if (o?.f) t = t.rotate(180, [0, 0, 0], [1, 0, 0]); return t; }
 export function toPlane(s: Replicad.Shape3D, plane?: Plane): Replicad.Shape3D { return plane === 'XZ' ? (s as any).rotate(90, [0, 0, 0], [1, 0, 0]) : plane === 'YZ' ? (s as any).rotate(120, [0, 0, 0], [1, 1, 1]) : s; }
+/** Sketch plane offset: move a solid built in sketch space along the sketch normal (z) before orientation and plane mapping. */
+export const offZ = (s: Replicad.Shape3D, off?: number): Replicad.Shape3D => (off ? ((s as any).translate(0, 0, off) as Replicad.Shape3D) : s);
 const span = (depth: number, dir: Dir | undefined): [number, number] => (dir === 'flip' ? [-depth, depth] : dir === 'sym' ? [-depth / 2, depth] : [0, depth]);
 const bb = (s: Replicad.Shape3D) => s.boundingBox.bounds as [number[], number[]];
 const touches = (a: Replicad.Shape3D, b: Replicad.Shape3D, t = 1e-6) => { const A = bb(a), B = bb(b); return [0, 1, 2].every((k) => A[0][k] <= B[1][k] + t && B[0][k] <= A[1][k] + t); };
@@ -82,9 +84,9 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       bodies = bodies.map((b) => modify(b, f, nm));
       return;
     }
-    if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(revolveSolid(R, f.sketch), f.orient), f.plane)); return; }
+    if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
     if (f.kind !== 'extrude') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
-    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(extrudeSolid(R, f.sketch, h, z0), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
+    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
     if (op === 'join') {
