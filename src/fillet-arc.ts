@@ -99,3 +99,39 @@ export function filletArcArc(p: P, arc1: Arc, arc2: Arc, r: number): { arc1: Arc
   const trim = (I: ArcInfo, t: P): Arc => { const aT = angOf(I, t), sp = norm(I.dirFromP * (angOf(I, I.far) - aT)); const am = aT + I.dirFromP * (sp / 2); const mid = { x: I.k.c.x + I.k.r * Math.cos(am), y: I.k.c.y + I.k.r * Math.sin(am) }; return I.atA ? { a: t, b: I.arc.b, m: mid } : { a: I.arc.a, b: t, m: mid }; };
   return { arc1: trim(A, c.t1), arc2: trim(B, c.t2), fillet: { a: c.t1, b: c.t2, m: fm } };
 }
+
+export type ChamferSide = { line: P } | { arc: Arc };
+export type ChamferSideOut = { lineEnd: P } | { arc: Arc };
+/** Point on the arc, inside its span, at straight distance d from the corner p. */
+function chordTrim(p: P, I: ArcInfo, d: number): P {
+  const D = dist(I.k.c, p); if (D < 1e-9) throw new Error('Arc is degenerate.');
+  const a = (I.k.r * I.k.r - d * d + D * D) / (2 * D), h2 = I.k.r * I.k.r - a * a;
+  if (h2 < 0) throw new Error('Chamfer distance is too large for that arc.');
+  const ux = (p.x - I.k.c.x) / D, uy = (p.y - I.k.c.y) / D, h = Math.sqrt(h2);
+  const ang = (q: P) => Math.atan2(q.y - I.k.c.y, q.x - I.k.c.x);
+  let best: P | null = null, be = Infinity;
+  for (const sg of [1, -1]) {
+    const q = { x: I.k.c.x + ux * a - uy * h * sg, y: I.k.c.y + uy * a + ux * h * sg };
+    const e = norm(I.dirFromP * (ang(q) - ang(p)));
+    if (e > 1e-6 && e < I.span - 1e-6 && e < be) { be = e; best = q; }
+  }
+  if (!best) throw new Error('Chamfer distance is too large for that arc.');
+  return best;
+}
+/** Equal-distance chamfer at corner p between two curves (line or arc). d is the straight distance from the corner to each trim point. Returns the trimmed curves and the chamfer end points. */
+export function chamferCurves(p: P, s1: ChamferSide, s2: ChamferSide, d: number): { s1: ChamferSideOut; s2: ChamferSideOut; t1: P; t2: P } {
+  if (!(d > 0)) throw new Error('The value must be greater than 0.');
+  const one = (s: ChamferSide): { out: ChamferSideOut; t: P } => {
+    if ('line' in s) {
+      const L = dist(s.line, p); if (L < 1e-9) throw new Error('Line has zero length.'); if (d >= L - 1e-6) throw new Error('Chamfer distance is not shorter than the line.');
+      const t = { x: p.x + ((s.line.x - p.x) / L) * d, y: p.y + ((s.line.y - p.y) / L) * d }; return { out: { lineEnd: t }, t };
+    }
+    const I = arcInfo(p, s.arc); const t = chordTrim(p, I, d);
+    const ang = (q: P) => Math.atan2(q.y - I.k.c.y, q.x - I.k.c.x); const aT = ang(t), sp = norm(I.dirFromP * (ang(I.far) - aT)); const am = aT + I.dirFromP * (sp / 2);
+    const mid = { x: I.k.c.x + I.k.r * Math.cos(am), y: I.k.c.y + I.k.r * Math.sin(am) };
+    return { out: { arc: I.atA ? { a: t, b: s.arc.b, m: mid } : { a: s.arc.a, b: t, m: mid } }, t };
+  };
+  const r1 = one(s1), r2 = one(s2);
+  if (dist(r1.t, r2.t) < 1e-9) throw new Error('Chamfer ends coincide.');
+  return { s1: r1.out, s2: r2.out, t1: r1.t, t2: r2.t };
+}
