@@ -96,3 +96,14 @@ const vi = V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splin
 near(vi, Math.abs(area(dense)) * 4, 2653 * 0.0002, 'irregular spline: solid volume equals the drawn curve area x depth (regression for the 0.55 percent display/solid mismatch)');
 const circPts = Array.from({ length: 8 }, (_, i) => ({ x: 10 * Math.cos((i * Math.PI) / 4), y: 10 * Math.sin((i * Math.PI) / 4) }));
 near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSample(circPts), spl: circPts }], depth: 2 }])), Math.PI * 100 * 2, 628.3 * 0.012, 'spline through 8 points on a circle r10 stays within 1.2 percent of the circle (Catmull-Rom is slightly inside)');
+
+// Offset sketch plane: off moves the sketch along its own normal (before orientation). 10 x 20 rectangle, depth 5, off 30.
+{ const box = (plane: any, orient?: any) => { const b = buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 10, 20)], depth: 5, plane, orient, off: 30 }])[0]; return { bb: (b as any).boundingBox.bounds as number[][], v: R.measureVolume(b) }; };
+  const xy = box('XY'); near(xy.bb[0][2], 30, 1e-6, 'offset XY: z min 30'); near(xy.bb[1][2], 35, 1e-6, 'offset XY: z max 35'); near(xy.v, 1000, 1e-6, 'offset XY: volume unchanged');
+  const xz = box('XZ'); near(xz.bb[0][1], -35, 1e-6, 'offset XZ: y min -35 (normal -Y)'); near(xz.bb[1][1], -30, 1e-6, 'offset XZ: y max -30');
+  const yz = box('YZ'); near(yz.bb[0][0], 30, 1e-6, 'offset YZ: x min 30'); near(yz.bb[1][0], 35, 1e-6, 'offset YZ: x max 35');
+  const fl = box('XY', { f: true }); near(fl.bb[0][2], -35, 1e-6, 'offset XY with flipped normal: z min -35'); near(fl.bb[1][2], -30, 1e-6, 'offset XY with flipped normal: z max -30');
+  const z0 = buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 10, 20)], depth: 5, off: 0 }])[0]; near(((z0 as any).boundingBox.bounds as number[][])[0][2], 0, 1e-6, 'off 0 is the plane itself');
+  // an offset feature joins a plate: plate 40x30x10 plus a 10x20x5 block at z 10..15 sits on the plate top and fuses
+  near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(0, 0, 10, 20)], depth: 5, off: 10, op: 'join' }])), 12000 + 1000, 0.01, 'offset block on the plate top joins (volume adds)');
+}
