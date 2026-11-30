@@ -43,3 +43,13 @@ const P = (x: number, y: number) => ({ x, y });
 { const c: L = { a: P(0, 0), b: P(10, 10) }, a: L = { a: P(2, 0), b: P(6, 0) }, b: L = { a: P(0, 1), b: P(1, 5) };
   solveLines(w, [c, a, b], [{ k: 'fix', l: c }, { k: 'fix', l: a }, { k: 'sym', l: a, m: b, n: c }]);
   near(b.a.x, 0, 1e-6, 'symmetric about y=x: end 1 x (hand 0)'); near(b.a.y, 2, 1e-6, 'symmetric about y=x: end 1 y (hand 2)'); near(b.b.x, 0, 1e-6, 'symmetric about y=x: end 2 x (hand 0)'); near(b.b.y, 6, 1e-6, 'symmetric about y=x: end 2 y (hand 6)'); }
+{
+  const { lastRedundant } = await import('./solver-core');
+  void lastRedundant;
+  const m = await import('./solver-core');
+  const l: L = { a: P(0, 0), b: P(10, 0) };
+  solveLines(w, [l], [{ k: 'h', l }]); near(m.lastRedundant, 0, 0, 'single horizontal: 0 redundant');
+  solveLines(w, [l], [{ k: 'h', l }, { k: 'h', l }]); near(m.lastRedundant, 1, 0, 'horizontal twice: 1 redundant');
+  const l2: L = { a: P(0, 5), b: P(10, 5) };
+  solveLines(w, [l, l2], [{ k: 'h', l }, { k: 'h', l: l2 }, { k: 'par', l, m: l2 }]); near(m.lastRedundant, 1, 0, 'parallel on two horizontals: 1 redundant');
+}
