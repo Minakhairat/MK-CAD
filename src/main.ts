@@ -649,7 +649,7 @@ function reapplyExprDims(): void {
 const prmBox = document.createElement('div'); prmBox.id = 'prmbox'; prmBox.style.cssText = 'display:none;position:absolute;top:8px;right:8px;z-index:20;background:#fff;border:1px solid #34506f;border-radius:4px;padding:8px;font:12px sans-serif;max-width:360px;box-shadow:0 2px 8px #0003';
 $('gfx').append(prmBox);
 function refreshPrm() {
-  prmBox.innerHTML = ''; const h = document.createElement('div'); h.textContent = 'Parameters (this sketch only, mm). Use a name in a dimension, e.g. w*2'; h.style.marginBottom = '6px'; prmBox.append(h);
+  prmBox.innerHTML = ''; const h = document.createElement('div'); h.textContent = 'Parameters (mm; kept per sketch. "Save as model parameters" gives each NEW sketch a copy). Use a name in a dimension, e.g. w*2'; h.style.marginBottom = '6px'; prmBox.append(h);
   let vals: Record<string, number> = {}; let bad = ''; try { vals = resolveParams(params); } catch (er) { bad = (er as Error).message; }
   params.forEach((q, i) => { const r = document.createElement('div'); r.style.cssText = 'display:flex;gap:4px;margin:2px 0;align-items:center';
     const mk = (v: string, w: string, f: (t: string) => void) => { const inp = document.createElement('input'); inp.value = v; inp.style.width = w; inp.onchange = () => f(inp.value); return inp; };
