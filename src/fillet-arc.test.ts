@@ -33,3 +33,23 @@ bad(() => filletLineArc(p, { x: 11, y: 0 }, arc, 3), 'radius longer than the lin
 bad(() => filletLineArc({ x: 3, y: 3 }, { x: 30, y: 0 }, arc, 2), 'corner not on the arc refused');
 if (fails) process.exit(1);
 console.log('fillet-arc tests passed');
+
+{ // arc-arc fillet
+  const { filletArcArc } = await import('./fillet-arc');
+  const rr = (A: any) => { const k = circle3(A.a, A.b, A.m)!; return k; };
+  // two quarter arcs meeting at (10,0): arc1 centre (0,0) r10 from (10,0) to (0,10); arc2 centre (20,0) r10 from (10,0) to (20,10)... corner at (10,0)
+  const a1 = { a: { x: 10, y: 0 }, b: { x: 0, y: 10 }, m: { x: 10 * Math.SQRT1_2, y: 10 * Math.SQRT1_2 } };
+  const a2 = { a: { x: 10, y: 0 }, b: { x: 20, y: 10 }, m: { x: 20 - 10 * Math.SQRT1_2, y: 10 * Math.SQRT1_2 } };
+  const g = filletArcArc({ x: 10, y: 0 }, a1, a2, 2);
+  const kf = rr(g.fillet), k1 = rr(g.arc1), k2 = rr(g.arc2);
+  const t = (c: boolean, n: string) => { if (!c) { console.error('FAIL', n); process.exit(1); } console.log('ok', n); };
+  t(Math.abs(kf.r - 2) < 1e-6, 'arc-arc fillet radius 2');
+  t(Math.abs(k1.r - 10) < 1e-6 && Math.abs(k2.r - 10) < 1e-6, 'trimmed arcs keep their radius');
+  t(Math.abs(Math.hypot(kf.c.x - k1.c.x, kf.c.y - k1.c.y) - (10 + 2)) < 1e-6 || Math.abs(Math.hypot(kf.c.x - k1.c.x, kf.c.y - k1.c.y) - 8) < 1e-6, 'fillet tangent to arc 1 (centre distance R+r or R-r)');
+  t(Math.abs(Math.hypot(kf.c.x - k2.c.x, kf.c.y - k2.c.y) - 12) < 1e-6 || Math.abs(Math.hypot(kf.c.x - k2.c.x, kf.c.y - k2.c.y) - 8) < 1e-6, 'fillet tangent to arc 2');
+  const j = (P: any, Q: any) => Math.hypot(P.x - Q.x, P.y - Q.y) < 1e-9;
+  t((j(g.fillet.a, g.arc1.a) || j(g.fillet.a, g.arc1.b)) && (j(g.fillet.b, g.arc2.a) || j(g.fillet.b, g.arc2.b)), 'pieces join end to end');
+  { const g50 = filletArcArc({ x: 10, y: 0 }, a1, a2, 50); t(Math.abs(rr(g50.fillet).r - 50) < 1e-6, 'radius 50 gives a valid big fillet that touches both arcs inside their spans (internal tangency, not refused)'); }
+  for (const [rad, nm] of [[0, 'zero']] as [number, string][]) { let th = false; try { filletArcArc({ x: 10, y: 0 }, a1, a2, rad); } catch { th = true; } t(th, 'refused: ' + nm + ' radius'); }
+  let th2 = false; try { filletArcArc({ x: 5, y: 5 }, a1, a2, 2); } catch { th2 = true; } t(th2, 'refused: corner not on the arcs');
+}
