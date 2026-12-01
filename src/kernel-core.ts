@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -138,9 +138,24 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
       const hi = Math.max(...bodies.map((b) => bb(b)[1][2])), lo = Math.min(...bodies.map((b) => bb(b)[0][2]));
-      const h = f.depth > 0 ? f.depth : hi - lo + 2; const cyl = R.makeCylinder(c.r, h, [c.c.x, c.c.y, hi - h + (f.depth > 0 ? 0 : 1)], [0, 0, 1]);
+      const h = f.depth > 0 ? f.depth : hi - lo + 2; const z0 = hi - h + (f.depth > 0 ? 0 : 1);
+      const tools: Replicad.Shape3D[] = [R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1])];
+      const ht = f.htype ?? 'simple';
+      if (ht === 'cbore') {
+        const r2 = (f.hd2 ?? 0) / 2, dep = f.hdep2 ?? 0;
+        if (!(r2 > c.r + 1e-9)) throw new Error('Counterbore: the head diameter must be larger than the hole diameter.');
+        if (!(dep > 0)) throw new Error('Counterbore: the head depth must be greater than 0.');
+        tools.push(R.makeCylinder(r2, dep, [c.c.x, c.c.y, hi - dep], [0, 0, 1]));
+      } else if (ht === 'csink') {
+        const r2 = (f.hd2 ?? 0) / 2, ang = f.hang ?? 90;
+        if (!(r2 > c.r + 1e-9)) throw new Error('Countersink: the head diameter must be larger than the hole diameter.');
+        if (!(ang > 10) || ang >= 180) throw new Error('Countersink: the angle must be between 10 and 180 degrees.');
+        const ch = (r2 - c.r) / Math.tan((ang / 2) * Math.PI / 180);
+        const prof: any = R.draw([0, 0]).lineTo([c.r, 0]).lineTo([r2, ch]).lineTo([0, ch]).close();
+        tools.push((prof.sketchOnPlane('XZ').revolve([0, 0, 1]) as any).translate(c.c.x, c.c.y, hi - ch) as Replicad.Shape3D);
+      } else if (ht !== 'simple') throw new Error('Hole: the type must be simple, counterbore or countersink.');
       const out: Replicad.Shape3D[] = []; let changed = false;
-      for (const b of bodies) { if (!touches(b, cyl)) { out.push(b); continue; } const r = b.cut(cyl); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
+      for (const b of bodies) { if (!touches(b, tools[0])) { out.push(b); continue; } let r = b; for (const t of tools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
       bodies = out; return;
     }
