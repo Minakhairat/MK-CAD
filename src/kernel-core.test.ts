@@ -323,6 +323,18 @@ offRej({ kind: 'thicken', sketch: [], depth: 0 }, /other than 0/, 'an offset of 
 offRej({ kind: 'thicken', sketch: [], depth: NaN }, /other than 0/, 'a non-numeric offset is rejected');
 offRej({ kind: 'thicken', sketch: [], depth: -12 }, /cannot be offset|would disappear/, 'an inward offset larger than the body is rejected');
 offRej({ kind: 'thicken', sketch: [], depth: 5 }, /needs an existing solid/, 'an offset with no body is rejected', []);
+// Direct: move the whole body by a typed distance
+const dirB = (mv: [number, number, number], list: Spec[] = [box20]) => buildBodies(R, [...list, { kind: 'direct', sketch: [], depth: 0, mv }]);
+const dm = dirB([10, 20, 30]);
+near(V(dm), 8000, 1e-6, 'Direct keeps the volume: a 20 mm cube stays 8000 mm3');
+{ const bb = (dm[0] as any).boundingBox.bounds as number[][];
+  if (!(Math.abs(bb[0][0] - 10) < 1e-6 && Math.abs(bb[1][0] - 30) < 1e-6 && Math.abs(bb[0][2] - 30) < 1e-6 && Math.abs(bb[1][2] - 50) < 1e-6)) { console.error('FAIL Direct should move the cube to x 10..30 and z 30..50', JSON.stringify(bb)); process.exit(1); } console.log('ok Direct moves the body to x 10..30 and z 30..50'); }
+near(dirB([-5, 0, 0])[0].boundingBox.bounds[1][0], 15, 1e-6, 'a negative X move shifts the cube to x -5..15');
+const dirRej = (spec: Spec, re: RegExp, m: string, list: Spec[] = [box20]) => { let hit = false; try { buildBodies(R, [...list, spec]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
+dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [0, 0, 0] }, /nothing would change/, 'a zero move is rejected');
+dirRej({ kind: 'direct', sketch: [], depth: 0 }, /three numbers/, 'a missing move is rejected');
+dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [0, 0, 200000] }, /between -100000 and 100000/, 'a move beyond the limit is rejected');
+dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [1, 1, 1] }, /needs an existing solid/, 'Direct with no body is rejected', []);
 // Rib: a thin wall along one sketch line, fused to the part
 const lineE = (x0: number, y0: number, x1: number, y1: number) => ({ t: 'line', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } }) as any;
 const ribB = (extra: Partial<Spec>) => buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]);
