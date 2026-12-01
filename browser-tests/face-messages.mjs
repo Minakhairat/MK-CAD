@@ -50,4 +50,44 @@ await p.evaluate(() => document.querySelector('#dlg [data-dir="flip"]').click())
 await p.$eval('#dok', (e) => e.click()); await w(3200);
 console.log('after the flip |', (await msg()).slice(0, 120), '| volume', await vol());
 ok('with the direction flipped the same cut removes 500 mm3', Math.abs((await vol()) - 11500) < 1);
+// 4. a shelled part: the inner floor and the outer wall are both valid faces
+await boot();
+await p.click('#startsk'); await p.click('#ppxy'); await w(400);
+await p.click('[data-tool="rect"]'); await click(0, 0); await click(40, 30); await w(300); await finish(); await extrude(10);
+await p.evaluate(() => document.querySelector('[data-view="top"]').click()); await w(700);
+await p.click('#she'); await w(700);
+{ const [x, y] = await p.evaluate(() => window.__cad.screenOf([20, 15, 10])); await p.mouse.click(x, y); await w(700); }
+await setNum('msize', 2); await p.$eval('#mok', (e) => e.click()); await w(4200);
+const shellVol = await vol();
+console.log('shelled volume |', shellVol.toFixed(2));
+ok('a 2 mm shell with the top open leaves 4512 mm3', Math.abs(shellVol - 4512) < 2);
+await p.click('#startsk'); await w(300); await p.click('#ppface2'); await w(300);
+{ const [x, y] = await p.evaluate(() => window.__cad.screenOf([20, 15, 2])); await p.mouse.click(x, y); await w(800); }
+console.log('inner floor |', (await msg()).slice(0, 120));
+ok('the inner floor of the shell is a valid sketch face', /Sketch started on the face \(Z = 2 mm/.test(await msg()));
+await finish();
+await p.evaluate(() => document.querySelector('[data-view="front"]').click()); await w(700);
+await p.click('#startsk'); await w(300); await p.click('#ppface2'); await w(300);
+{ const [x, y] = await p.evaluate(() => window.__cad.screenOf([20, 15, 5])); await p.mouse.click(x, y); await w(800); }
+console.log('outer wall |', (await msg()).slice(0, 120));
+ok('the outer wall of the shelled part is a valid sketch face', /Sketch started on the face \(Y = 0 mm/.test(await msg()));
+await finish();
+
+// 5. a slanted flat face is refused as slanted, not as curved
+await boot();
+await p.click('#startsk'); await p.click('#ppxy'); await w(400);
+await p.click('[data-tool="rect"]'); await click(0, 0); await click(40, 30); await w(300); await finish();
+await p.$eval('#extrude', (e) => e.click()); await w(400); await setNum('depth', 10);
+await p.$eval('#tpr', (e) => { e.checked = true; e.dispatchEvent(new Event('change', { bubbles: true })); }); await w(300);
+await setNum('tprang', 10); await w(200);
+await p.$eval('#dok', (e) => e.click()); await w(3500);
+console.log('taper volume |', (await vol()).toFixed(2));
+ok('the 10 degree taper actually changed the solid', Math.abs((await vol()) - 10807.17) < 5);
+const slant = await faceAt([60, 15, 5, -1, 0, 0]);
+console.log('slanted side |', JSON.stringify(slant));
+ok('a slanted flat face is refused', typeof slant === 'string' && /not parallel/.test(slant));
+ok('the refusal offers curved or slanted, and does not assert the face is flat', /curved or slanted/i.test(slant) && !/flat face is not parallel/i.test(slant));
+const top5 = await faceAt([20, 15, 60, 0, 0, -1]);
+ok('the top face of the tapered solid is still accepted', top5 && top5.plane === 'XY' && Math.abs(top5.off - 10) < 1e-6);
+
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
