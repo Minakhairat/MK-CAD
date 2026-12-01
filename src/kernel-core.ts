@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -130,9 +130,9 @@ const touches = (a: Replicad.Shape3D, b: Replicad.Shape3D, t = 1e-6) => { const 
 const vol = (R: R, s: Replicad.Shape3D) => R.measureVolume(s);
 
 /** Apply features in order. Returns the resulting solid bodies. */
-export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
+export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Replicad.Shape3D[] {
   measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); mkPlane = (n, o) => (R as any).makePlane(n, o); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
-  let bodies: Replicad.Shape3D[] = [];
+  let bodies: Replicad.Shape3D[] = [...(seed ?? [])];
   feats.forEach((f, i) => {
     if (f.kind === 'hole') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
@@ -158,6 +158,11 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       for (const b of bodies) { if (!touches(b, tools[0])) { out.push(b); continue; } let r = b; for (const t of tools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
       bodies = out; return;
+    }
+    if (f.kind === 'import') {
+      const im = f.shapes ?? [];
+      if (!im.length) throw new Error(`Feature ${i + 1}: Import has no solid in that STEP file.`);
+      bodies = bodies.concat(im); return;
     }
     if (f.kind === 'mirror') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Mirror needs an existing solid.`);
