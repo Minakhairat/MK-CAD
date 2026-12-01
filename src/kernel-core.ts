@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -51,6 +51,23 @@ export function revolveSolid(R: R, sketch: Entity[]): Replicad.Shape3D {
   return sk.sketchOnPlane('XZ').revolve([0, 0, 1]) as Replicad.Shape3D;
 }
 
+/** Sweep the first closed outline (sketch plane XY, profile placed where it was drawn) along a polyline path in the vertical plane through the sketch origin: path point (u, w) = (sketch X, along the sketch normal), starting at the origin. The first segment must run along +w so the profile is perpendicular to the path. */
+export function sweepSolid(R: R, sketch: Entity[], path: { u: number; w: number }[]): Replicad.Shape3D {
+  const e = sketch.filter(valid)[0]; if (!e) throw new Error('Draw a closed shape first');
+  if (!Array.isArray(path) || !path.length || path.length > 50 || path.some((q) => !q || !Number.isFinite(q.u) || !Number.isFinite(q.w))) throw new Error('Sweep: give 1 to 50 path points as numbers.');
+  if (Math.abs(path[0].u) > 1e-9 || !(path[0].w > 0)) throw new Error('Sweep: the first path point must have u = 0 and w > 0 so the path starts along the sketch normal (perpendicular to the profile).');
+  let prev = { u: 0, w: 0 }; for (const q of path) { if (Math.hypot(q.u - prev.u, q.w - prev.w) < 1e-6) throw new Error('Sweep: two path points are the same.'); prev = q; }
+  let d: any = R.draw([0, 0]); for (const q of path) d = d.lineTo([q.u, q.w]);
+  const spine = d.done().sketchOnPlane('XZ').wire;
+  let sk: any;
+  if (e.t === 'circle') sk = R.drawCircle(e.r).translate(e.c.x, e.c.y);
+  else if (e.t === 'rect') sk = R.draw([e.a.x, e.a.y]).lineTo([e.b.x, e.a.y]).lineTo([e.b.x, e.b.y]).lineTo([e.a.x, e.b.y]).close();
+  else if (e.t === 'poly' && e.segs?.length) { let q: any = R.draw([e.segs[0].a.x, e.segs[0].a.y]); for (const g of e.segs) q = g.m ? q.threePointsArcTo([g.b.x, g.b.y], [g.m.x, g.m.y]) : q.lineTo([g.b.x, g.b.y]); sk = q.close(); }
+  else { const pts = outline(e); let q: any = R.draw([pts[0].x, pts[0].y]); for (let i = 1; i < pts.length; i++) q = q.lineTo([pts[i].x, pts[i].y]); sk = q.close(); }
+  const prof = sk.sketchOnPlane('XY').wire;
+  return (R as any).genericSweep(prof, spine, { transitionMode: 'round' }) as Replicad.Shape3D;
+}
+
 /** Move a solid built in sketch space (x,y in the plane, z along the extrusion) onto its sketch plane. XY: unchanged. XZ: sketch x to X, sketch y to Z, extrusion to -Y. YZ: sketch x to Y, sketch y to Z, extrusion to +X (a cyclic permutation: 120 degrees about (1,1,1)). */
 /** Sketch axis orientation: turn the sketch x axis by r*90 degrees about the plane normal, and f flips the plane normal (a half turn about the sketch x axis). Proper rotations only. Applied in sketch space, before the plane mapping. */
 export function orientSolid(s: Replicad.Shape3D, o?: Orient): Replicad.Shape3D { let t: any = s; if (o?.r) t = t.rotate(90 * o.r, [0, 0, 0], [0, 0, 1]); if (o?.f) t = t.rotate(180, [0, 0, 0], [1, 0, 0]); return t; }
@@ -85,8 +102,8 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       return;
     }
     if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
-    if (f.kind !== 'extrude') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
-    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
+    if (f.kind !== 'extrude' && f.kind !== 'sweep') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
+    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
     if (op === 'join') {
