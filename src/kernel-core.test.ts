@@ -93,6 +93,13 @@ if (!(vThread < vPlain - 0.2 && vThread > vPlain - 400)) { console.error('FAIL a
 console.log('ok threaded hole removes the hole plus the thread');
 { let hit = false; try { buildBodies(R, [plate, TH(8, 10, 0.1)]); } catch (e) { hit = /pitch must be 0.2/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole with a tiny pitch must be rejected'); process.exit(1); } console.log('ok threaded hole rejects a pitch under 0.2 mm'); }
 { let hit = false; try { buildBodies(R, [plate, TH(8, 0, 1.25)]); } catch (e) { hit = /through-all/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole through-all must be rejected'); process.exit(1); } console.log('ok threaded hole rejects through-all'); }
+// A Hole feature can drill a pattern of copies of the same hole
+const HP = (extra: Partial<Spec>) => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 10, y: 15 }, r: 2.5 }], depth: 0, ...extra }) as Spec;
+near(V(buildBodies(R, [plate, HP({ pcn: 3, pcn2: 1, psp: 10, psp2: 0 })])), 12000 - 3 * Math.PI * 6.25 * 10, 0.01, 'a 3 x 1 hole pattern at 10 mm drills three holes');
+near(V(buildBodies(R, [plate, HP({ pcn: 2, pcn2: 2, psp: 10, psp2: 5 })])), 12000 - 4 * Math.PI * 6.25 * 10, 0.01, 'a 2 x 2 hole pattern drills four holes');
+near(V(buildBodies(R, [plate, HP({})])), 12000 - Math.PI * 6.25 * 10, 0.01, 'a hole with no pattern is still one hole');
+{ let hit = false; try { buildBodies(R, [plate, HP({ pcn: 0 })]); } catch (e) { hit = /whole numbers from 1 to 50/.test((e as Error).message); } if (!hit) { console.error('FAIL a hole pattern with 0 copies must be rejected'); process.exit(1); } console.log('ok hole pattern rejects a count of 0'); }
+{ let hit = false; try { buildBodies(R, [plate, HP({ pcn: 3, pcn2: 1, psp: 0, psp2: 0 })]); } catch (e) { hit = /at least one spacing/.test((e as Error).message); } if (!hit) { console.error('FAIL a hole pattern with no spacing must be rejected'); process.exit(1); } console.log('ok hole pattern rejects copies stacked on each other'); }
 let tH = false; try { buildBodies(R, [plate, H(100, 5, 0)]); } catch { tH = true; } if (!tH) { console.error('FAIL hole off the part'); process.exit(1); } console.log('ok hole off the part rejected');
 
 // Revolve on the exact kernel: rectangle 5..10 x 0..20 about the Z axis is a tube, volume pi (10^2 - 5^2) 20; a circle r3 at x=10 is a torus, volume 2 pi^2 R r^2
