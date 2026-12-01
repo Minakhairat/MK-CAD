@@ -33,6 +33,19 @@ export async function importStepText(text: string): Promise<R.Shape3D[]> {
   const solids = Array.isArray(s?.solids) && s.solids.length ? s.solids : s?.shapeType === 'SOLID' ? [s] : [];
   return solids as R.Shape3D[];
 }
+/** Exact mass properties from OpenCascade itself, not from the display mesh. */
+export function exactProps(bodies: Body[]): { vol: number; area: number; cg: { x: number; y: number; z: number } | null } {
+  let vol = 0, area = 0; const cg = { x: 0, y: 0, z: 0 };
+  for (const b of bodies) {
+    try {
+      const vp = R.measureShapeVolumeProperties(b.shape);
+      const v = vp.volume; const c = vp.centerOfMass;
+      vol += v; cg.x += c[0] * v; cg.y += c[1] * v; cg.z += c[2] * v;
+      try { area += R.measureShapeSurfaceProperties(b.shape).area; } catch { /* area stays partial */ }
+    } catch { /* one body failed to measure: skip it */ }
+  }
+  return { vol, area, cg: vol > 1e-12 ? { x: cg.x / vol, y: cg.y / vol, z: cg.z / vol } : null };
+}
 export async function stepOf(bodies: Body[]): Promise<Blob> {
   const s = bodies.length === 1 ? bodies[0].shape : R.makeCompound(bodies.map((b) => b.shape));
   return s.blobSTEP();
