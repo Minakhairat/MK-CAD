@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -238,6 +238,15 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
       if (!joined) throw new Error('Rib: the wall must touch the part. Move the line so the wall reaches a solid.');
       bodies = [...rest, acc]; return;
+    }
+    if (f.kind === 'direct') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Direct needs an existing solid.`);
+      const mv = f.mv;
+      if (!Array.isArray(mv) || mv.length !== 3 || !mv.every((v) => typeof v === 'number' && isFinite(v))) throw new Error('Direct: the move must be three numbers (X, Y and Z in mm).');
+      if (mv.every((v) => Math.abs(v) < 1e-9)) throw new Error('Direct: the move is 0, 0, 0, so nothing would change.');
+      if (mv.some((v) => Math.abs(v) > 100000)) throw new Error('Direct: each move must be between -100000 and 100000 mm.');
+      bodies = bodies.map((b) => (b as any).clone().translate(mv[0], mv[1], mv[2]) as Replicad.Shape3D);
+      return;
     }
     if (f.kind === 'thicken') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Thicken/Offset needs an existing solid.`);
