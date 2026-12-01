@@ -28,9 +28,17 @@ await p.$eval('#dok', (e) => e.click()); await w(2500);
 const m1 = await msg(); const ph1 = await phys(); const mv1 = await meshVol();
 console.log('extrude circle |', m1.slice(0, 160));
 console.log('phys', JSON.stringify(ph1), 'mesh', mv1.toFixed(3), 'true', (Math.PI * 25 * 10).toFixed(3));
-ok('a plain extrude reports its volume from the display mesh and says so', /approximate: from the display mesh/.test(m1));
-ok('and Physical properties marks the numbers as approximate', ph1.exact === false);
+// The immediate line is labelled approximate and is replaced a moment later by the exact one, so the
+// label is what gets checked, not which of the two was on screen when the test looked.
+ok('any mesh-based number the status line shows is labelled approximate', !/Volume of last/.test(m1) || /approximate: from the display mesh/.test(m1));
 ok('the mesh volume of a round part is close to, but below, the true cylinder', mv1 > 780 && mv1 < Math.PI * 250);
+let m1b = '';
+for (let i = 0; i < 60; i++) { await w(400); m1b = await msg(); if (/Exact volume/.test(m1b)) break; }
+const ph1b = await phys();
+console.log('plain extrude exact |', m1b.slice(0, 140), '| phys', JSON.stringify(ph1b));
+ok('a plain extrude ends up with the exact volume from the kernel', /Exact volume: 785\.40 mm/.test(m1b));
+ok('and Physical properties reports the exact cylinder volume', ph1b.exact === true && Math.abs(ph1b.vol - Math.PI * 250) < 0.01);
+ok('the exact number is not the mesh number', Math.abs(ph1b.vol - mv1) > 0.5);
 
 // 2. A kernel part (hole): the numbers must be the kernel's exact ones, and must say so.
 await load([{ kind: 'extrude', depth: 10, sketch: [rect] }, { kind: 'hole', depth: 0, sketch: [circ(5)] }]);
