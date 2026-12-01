@@ -84,6 +84,15 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: rev, depth: 2 }])), (Math.PI *
 const H = (x: number, d: number, dp: number): Spec => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x, y: 15 }, r: d / 2 }], depth: dp });
 near(V(buildBodies(R, [plate, H(20, 5, 0)])), 12000 - Math.PI * 6.25 * 10, 0.01, 'through hole d5');
 near(V(buildBodies(R, [plate, H(20, 5, 4)])), 12000 - Math.PI * 6.25 * 4, 0.01, 'blind hole d5 depth 4 from the top');
+// Threaded hole: the hole plus a real helical thread cut into its wall
+const TH = (d: number, dp: number, pitch: number) => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: d / 2 }], depth: dp, htype: 'threaded', pitch }) as Spec;
+const vPlain = V(buildBodies(R, [plate, H(20, 8, 10)]));
+const vThread = V(buildBodies(R, [plate, TH(8, 10, 1.25)]));
+console.log('threaded hole', vThread.toFixed(3), 'plain', vPlain.toFixed(3));
+if (!(vThread < vPlain - 0.2 && vThread > vPlain - 400)) { console.error('FAIL a threaded hole must remove the hole plus a thread, got', vThread, 'against a plain hole', vPlain); process.exit(1); }
+console.log('ok threaded hole removes the hole plus the thread');
+{ let hit = false; try { buildBodies(R, [plate, TH(8, 10, 0.1)]); } catch (e) { hit = /pitch must be 0.2/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole with a tiny pitch must be rejected'); process.exit(1); } console.log('ok threaded hole rejects a pitch under 0.2 mm'); }
+{ let hit = false; try { buildBodies(R, [plate, TH(8, 0, 1.25)]); } catch (e) { hit = /through-all/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole through-all must be rejected'); process.exit(1); } console.log('ok threaded hole rejects through-all'); }
 let tH = false; try { buildBodies(R, [plate, H(100, 5, 0)]); } catch { tH = true; } if (!tH) { console.error('FAIL hole off the part'); process.exit(1); } console.log('ok hole off the part rejected');
 
 // Revolve on the exact kernel: rectangle 5..10 x 0..20 about the Z axis is a tube, volume pi (10^2 - 5^2) 20; a circle r3 at x=10 is a torus, volume 2 pi^2 R r^2
