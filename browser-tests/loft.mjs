@@ -60,6 +60,14 @@ await dbl('Sketch2');await w(500);await finish();
 const pre=await p.$eval('#lfs2',e=>e.value);const pv=await p.$eval('#lfsz',e=>e.textContent);
 console.log('prefill',pre,pv);ok('editing the loft pre-selects the same second section',pre==='0'&&/-10 mm/.test(pv));
 await p.$eval('#dcancel',e=>e.click());await w(300);
-await p.evaluate(()=>document.querySelector('[data-view="home"]').click());await w(800);
+// delete the earlier feature: the loft keeps its own copy of section 2 and the status line must not stay on "Computing solid"
+await p.evaluate(()=>{const n=[...document.querySelectorAll('#tree .node')].find(x=>/^Extrusion1/.test(x.textContent.trim()));if(n)n.onclick()});await w(400);
+await p.$eval('#delft',e=>e.click());await w(4000);
+bb=await bbox();v=await vols();console.log('after delete',JSON.stringify(bb),JSON.stringify(v));
+ok('after deleting the block the loft is still z 0..10 and 20 wide',Math.abs(bb[0][2])<1e-3&&Math.abs(bb[1][2]-10)<1e-3&&Math.abs(bb[1][0]-20)<1e-3);
+ok('after deleting the block the remaining volume is the loft alone (2333)',Math.abs(v.reduce((s,x)=>s+x,0)-2333.33)<30);
+const st=await p.$eval('#msg',e=>e.textContent);console.log('status after delete',st);
+ok('after the rebuild the status line reports the volume, not Computing solid',/Total volume/.test(st)&&!/Computing solid/.test(st));
+await p.evaluate(()=>document.querySelector('[data-view="home"]').click());await w(1500);
 await p.screenshot({path:'/downloads/loft-live.png'});
 await b.close();process.exit(bad);
