@@ -323,3 +323,19 @@ offRej({ kind: 'thicken', sketch: [], depth: 0 }, /other than 0/, 'an offset of 
 offRej({ kind: 'thicken', sketch: [], depth: NaN }, /other than 0/, 'a non-numeric offset is rejected');
 offRej({ kind: 'thicken', sketch: [], depth: -12 }, /cannot be offset|would disappear/, 'an inward offset larger than the body is rejected');
 offRej({ kind: 'thicken', sketch: [], depth: 5 }, /needs an existing solid/, 'an offset with no body is rejected', []);
+// Rib: a thin wall along one sketch line, fused to the part
+const lineE = (x0: number, y0: number, x1: number, y1: number) => ({ t: 'line', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } }) as any;
+const ribB = (extra: Partial<Spec>) => buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]);
+const rb1 = ribB({});
+near(rb1.length, 1, 0, 'a rib fuses into the part and leaves one body');
+near(V(rb1), 13600, 0.01, 'a 4 mm wall, 20 mm high over a 40 mm line on a 12000 mm3 plate gives 13600 mm3');
+const rbBB = (rb1[0] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(rbBB[1][2] - 20) < 1e-6 && Math.abs(rbBB[0][2]) < 1e-6)) { console.error('FAIL the rib should rise to z 20', JSON.stringify(rbBB)); process.exit(1); } console.log('ok the rib rises from z 0 to z 20');
+const rb2 = ribB({ rw: 8 });
+near(V(rb2), 12000 + 40 * 8 * 10, 0.01, 'doubling the width doubles the part of the wall above the plate');
+const ribRej = (extra: Partial<Spec>, re: RegExp, m: string, list: Spec[] = [plate]) => { let hit = false; try { buildBodies(R, [...list, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
+ribRej({ rw: 0 }, /width must be greater than 0/, 'a rib with no width is rejected');
+ribRej({ depth: 0 }, /height must be greater than 0/, 'a rib with no height is rejected');
+ribRej({ sketch: [rect(0, 0, 10, 10)] }, /needs one straight line/, 'a rib without a line is rejected');
+ribRej({ sketch: [lineE(0, 100, 40, 100)] }, /must touch the part/, 'a rib whose wall misses the part is rejected');
+ribRej({}, /needs an existing solid/, 'a rib with no body is rejected', []);
