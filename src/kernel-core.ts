@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom' | 'picked';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -146,6 +146,19 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
         if (!(r2 > c.r + 1e-9)) throw new Error('Counterbore: the head diameter must be larger than the hole diameter.');
         if (!(dep > 0)) throw new Error('Counterbore: the head depth must be greater than 0.');
         tools.push(R.makeCylinder(r2, dep, [c.c.x, c.c.y, hi - dep], [0, 0, 1]));
+      } else if (ht === 'threaded') {
+        const pitch = f.pitch ?? 0;
+        if (!(pitch >= 0.2)) throw new Error('Threaded hole: the pitch must be 0.2 mm or more.');
+        if (!(f.depth > 0)) throw new Error('Threaded hole: type the depth; through-all is not supported for a thread.');
+        if (pitch > f.depth / 2) throw new Error('Threaded hole: the pitch must be at most half the depth, so at least two turns fit.');
+        const td = Math.min(pitch * 0.55, c.r * 0.35), halfW = pitch * 0.32;
+        const helix = (R as any).makeHelix(pitch, h, c.r);
+        const prof = (R as any).draw([c.r - td * 0.5, -halfW]).lineTo([c.r + td, 0]).lineTo([c.r - td * 0.5, halfW]).close();
+        const w = prof.sketchOnPlane('XZ', 0).face().outerWire();
+        const rawSweep = (R as any).genericSweep(w, helix, { transitionMode: 'right' }) as Replicad.Shape3D;
+        const clip = (R as any).makeCylinder(c.r + td + 2, h) as Replicad.Shape3D;
+        const sweep = rawSweep.intersect(clip).translate(c.c.x, c.c.y, z0) as Replicad.Shape3D;
+        tools.push(sweep);
       } else if (ht === 'csink') {
         const r2 = (f.hd2 ?? 0) / 2, ang = f.hang ?? 90;
         if (!(r2 > c.r + 1e-9)) throw new Error('Countersink: the head diameter must be larger than the hole diameter.');
