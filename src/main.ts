@@ -947,6 +947,38 @@ function setView(v: string) {
   controls.target.copy(c); camera3.position.copy(c).addScaledVector(n, d); camera3.near = d / 100; camera3.far = d * 10; camera3.updateProjectionMatrix(); controls.update();
 }
 (function loop() { requestAnimationFrame(loop); if (mode === 'model') { controls.update(); updateAxes(); updateGrid(); renderer.render(scene, camera3); } })();
+
+// ---------- Navigate buttons: Orbit / Pan / Zoom drag modes, and Look At ----------
+type NavMode = 'orbit' | 'pan' | 'zoom';
+let navMode: NavMode = 'orbit';
+const NAVB: [string, NavMode][] = [['borbit', 'orbit'], ['bpan', 'pan'], ['bzoom', 'zoom']];
+/** Orbit, pan and dolly already work with the mouse; these buttons choose what a LEFT drag does in the 3D view. */
+function setNav(m: NavMode, say = true) {
+  navMode = m;
+  controls.mouseButtons = { LEFT: m === 'pan' ? THREE.MOUSE.PAN : m === 'zoom' ? THREE.MOUSE.DOLLY : THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+  for (const [id, mm] of NAVB) { const b = document.getElementById(id); if (b) b.classList.toggle('on', mm === m); }
+  if (say) msg(m === 'pan' ? 'Pan: drag with the left mouse button to slide the view. The wheel still zooms.' : m === 'zoom' ? 'Zoom: drag up or down with the left mouse button. The wheel still zooms.' : 'Orbit: drag with the left mouse button to turn the part. The wheel still zooms.');
+}
+for (const [id, m] of NAVB) { const b = document.getElementById(id); if (b) b.onclick = () => setNav(m); }
+setNav('orbit', false);
+let lookPick = false;
+$('blookat').onclick = () => { if (mode !== 'model') { msg('Look At works in the 3D model view. Finish the sketch first.'); return; } if (!features.length) { msg('Look At: there is no part yet. Make a feature first.'); return; } lookPick = true; msg('Look At: click a face of the part to look straight at it.'); };
+v3.addEventListener('pointerup', (e) => {
+  if (!lookPick || !fpDown || Math.hypot(e.clientX - fpDown.x, e.clientY - fpDown.y) > 5) return;
+  const r = v3.getBoundingClientRect(); const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera3);
+  group.updateMatrixWorld(true);
+  const h = rc.intersectObjects(group.children.filter((o) => (o as THREE.Mesh).isMesh), false)[0];
+  if (!h || !h.face) { msg('Look At: no part under that click. Click a face of the part.'); return; }
+  const mesh = h.object as THREE.Mesh;
+  const n = h.face.normal.clone().transformDirection(mesh.matrixWorld).normalize();
+  if (rc.ray.direction.dot(n) > 0) n.negate(); // the face you can see points at you
+  const d = camera3.position.distanceTo(controls.target) || 100;
+  // The camera up vector is +Z, so a face whose normal runs along Z would put the camera on the up axis: tilt it a hair.
+  if (Math.abs(n.z) > 0.9999) n.set(n.x, n.y + 0.0001, n.z).normalize();
+  controls.target.copy(h.point); camera3.position.copy(h.point).addScaledVector(n, d);
+  camera3.near = d / 100; camera3.far = d * 10; camera3.updateProjectionMatrix(); controls.update(); lookPick = false;
+  msg(`Look At: the view is now square to the face (normal ${n.x.toFixed(3)}, ${n.y.toFixed(3)}, ${n.z.toFixed(3)}) from ${d.toFixed(2)} mm away.`);
+});
 function resize() {
   const r0 = $('gfx').getBoundingClientRect(); if (!r0.width) return; const r = { width: r0.width, height: r0.height - 22 };
   for (const c of [sk, v3]) { c.width = r.width * devicePixelRatio; c.height = r.height * devicePixelRatio; }
@@ -1848,6 +1880,7 @@ async function load(text: string) {
 (window as any).__cad.workPoints = () => workPoints.map((q) => ({ ...q }));
 (window as any).__cad.ucs = () => ucsList.map((u) => ({ ...u }));
 (window as any).__cad.wfDrawn = () => ({ axes: group.children.filter((c) => c.userData.wax).length, points: group.children.filter((c) => c.userData.wpt).length });
+(window as any).__cad.cam3 = () => ({ p: camera3.position.toArray(), t: controls.target.toArray(), d: camera3.position.distanceTo(controls.target), up: camera3.up.toArray(), nav: navMode, left: controls.mouseButtons.LEFT, look: lookPick });
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
