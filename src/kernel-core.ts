@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -220,6 +220,20 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
     if (f.kind === 'split') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Split needs an existing solid.`);
       bodies = bodies.map((b) => splitBody(b, f.plane ?? 'XY', f.off ?? 0, f.side ?? 'low'));
+      return;
+    }
+    if (f.kind === 'thicken') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Thicken/Offset needs an existing solid.`);
+      const d = f.depth;
+      if (typeof d !== 'number' || !isFinite(d) || Math.abs(d) < 1e-6) throw new Error('Thicken/Offset: the distance must be a number other than 0.');
+      if (Math.abs(d) > 10000) throw new Error('Thicken/Offset: the distance must be between -10000 and 10000 mm.');
+      bodies = bodies.map((b, k) => {
+        let o: Replicad.Shape3D | null = null;
+        try { o = (R as any).makeOffset((b as any).clone(), d) as Replicad.Shape3D; } catch { o = null; }
+        if (!o) throw new Error(`Thicken/Offset: body ${k + 1} cannot be offset by ${d} mm (the distance is larger than the body, or a face cannot be moved).`);
+        if (!(vol(R, o) > 1e-6)) throw new Error(`Thicken/Offset: body ${k + 1} would disappear at ${d} mm, so nothing was changed.`);
+        return o;
+      });
       return;
     }
     if (f.kind === 'fillet' || f.kind === 'chamfer' || f.kind === 'shell' || f.kind === 'draft') {
