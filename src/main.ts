@@ -838,6 +838,10 @@ async function bodiesOf(list: Feature[]): Promise<KBody[]> {
   for (const f of list) specs.push(f.kind === 'import' ? specOf(f, await importShapesOf(f)) : specOf(f));
   return computeBodies(specs);
 }
+/** Features removed by Undo, newest last. Redo puts the newest one back. */
+let undone: Feature[] = [];
+/** True while Undo or Redo itself is applying, so their own change does not wipe the redo stack. */
+let keepRedo = false;
 async function applyFeatures(next: Feature[]): Promise<boolean> {
   { const mm = mixedPlaneMsg(next); if (mm) { msg(mm); return false; } }
   let bodies: KBody[] | null = null;
@@ -846,7 +850,7 @@ async function applyFeatures(next: Feature[]): Promise<boolean> {
     try { bodies = await bodiesOf(next); } catch (e) { msg((e as Error).message); return false; }
     if (bodies) msg(`${next.length} feature(s). Total volume: ${exactProps(bodies).vol.toFixed(1)} mm³ (exact from the kernel)`);
   }
-  shown?.forEach((b) => b.geo.dispose()); shown = bodies; features = next; return true;
+  shown?.forEach((b) => b.geo.dispose()); shown = bodies; features = next; if (!keepRedo) undone = []; return true;
 }
 // ---------- sketch curves drawn on the 3D model (Inventor keeps a consumed sketch visible) ----------
 let showSketches = true;
@@ -1773,7 +1777,22 @@ $('mok').onclick = async () => {
   msg(`${k[0].toUpperCase() + k.slice(1)} applied. Total volume: ${shownVol().toFixed(1)} mm³`);
 };
 $('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); };
-$('undo').onclick = async () => { if (!features.length) return; if (!(await applyFeatures(features.slice(0, -1)))) return; sel = null; rebuild(); tree(); refreshButtons(); };
+$('undo').onclick = async () => {
+  if (!features.length) return;
+  const last = features[features.length - 1];
+  keepRedo = true; const okU = await applyFeatures(features.slice(0, -1)); keepRedo = false;
+  if (!okU) return;
+  undone.push(last); sel = null; rebuild(); tree(); refreshButtons();
+  msg(`Undone: feature ${features.length + 1} was removed. Redo puts it back.`);
+};
+$('redo').onclick = async () => {
+  if (!undone.length) { msg('Nothing to redo.'); return; }
+  const f = undone[undone.length - 1];
+  keepRedo = true; const okR = await applyFeatures([...features, f]); keepRedo = false;
+  if (!okR) return;
+  undone.pop(); sel = features.length - 1; rebuild(); tree(); refreshButtons();
+  msg(`Redone: feature ${features.length} is back.`);
+};
 const num = (id: string) => parseFloat(($(id) as HTMLInputElement).value);
 $('addnum').onclick = () => {
   const x = num('dx') || 0, y = num('dy') || 0, a = num('d1'), b = num('d2');
@@ -1807,7 +1826,7 @@ async function load(text: string) {
     }
     shown = bodies; features = loaded;
   } else { features = loaded; }
-  oldFeatures.forEach((f) => f.geo.dispose()); oldShown?.forEach((x) => x.geo.dispose());
+  oldFeatures.forEach((f) => f.geo.dispose()); oldShown?.forEach((x) => x.geo.dispose()); undone = [];
   workPlanes = Array.isArray(d.wps) ? d.wps.filter((w: any) => w && typeof w.n === 'string' && ['XY', 'XZ', 'YZ'].includes(w.p) && typeof w.o === 'number' && isFinite(w.o)).slice(0, 50).map((w: any) => ({ n: String(w.n).slice(0, 40), p: w.p, o: w.o, r: [0, 1, 2, 3].includes(w.r) ? w.r : 0, f: !!w.f })) : [];
   workAxes = Array.isArray(d.wax) ? d.wax.filter((a: any) => a && typeof a.n === 'string' && ['X', 'Y', 'Z'].includes(a.d) && [a.x, a.y, a.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((a: any) => ({ n: String(a.n).slice(0, 40), d: a.d, x: a.x, y: a.y, z: a.z })) : [];
   workPoints = Array.isArray(d.wpt) ? d.wpt.filter((q: any) => q && typeof q.n === 'string' && [q.x, q.y, q.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((q: any) => ({ n: String(q.n).slice(0, 40), x: q.x, y: q.y, z: q.z })) : [];
