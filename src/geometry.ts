@@ -13,7 +13,7 @@ export type Entity = (
   | { t: 'point'; p: P } // point: a marker, never part of the profile
   | { t: 'arc'; a: P; b: P; m: P } // arc: start a, end b, passing through m
 ) & { cn?: boolean; prj?: number }; // cn: construction shape, drawn dashed, never part of the profile. prj: projected from extrude Feature number prj (1-based); a static copy, not linked
-export type Feature = { kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'hole'; edges?: 'all' | 'vertical' | 'top' | 'bottom'; src?: SketchSrc; depth: number; sketch: Entity[]; geo: THREE.BufferGeometry; op?: 'new' | 'join' | 'cut' | 'intersect'; dir?: 'normal' | 'flip' | 'sym' | 'asym'; plane?: 'XY' | 'XZ' | 'YZ'; orient?: { r?: 0 | 1 | 2 | 3; f?: boolean }; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high' };
+export type Feature = { kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'hole'; edges?: 'all' | 'vertical' | 'top' | 'bottom'; src?: SketchSrc; depth: number; sketch: Entity[]; geo: THREE.BufferGeometry; op?: 'new' | 'join' | 'cut' | 'intersect'; dir?: 'normal' | 'flip' | 'sym' | 'asym'; plane?: 'XY' | 'XZ' | 'YZ'; orient?: { r?: 0 | 1 | 2 | 3; f?: boolean }; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number };
 
 export function snap(v: number, g = 1) { return Math.round(v / g) * g; }
 
@@ -285,4 +285,4 @@ export function nearestOnArc(p: P, a: P, b: P, m: P): P | null {
   const inside = ccw ? norm(ap - a0) <= norm(a1 - a0) : norm(a0 - ap) <= norm(a0 - a1);
   if (inside && d > 1e-9) return { x: k.c.x + (p.x - k.c.x) / d * k.r, y: k.c.y + (p.y - k.c.y) / d * k.r };
   return Math.hypot(p.x - a.x, p.y - a.y) <= Math.hypot(p.x - b.x, p.y - b.y) ? { x: a.x, y: a.y } : { x: b.x, y: b.y };
-}
+                                                                                 }
