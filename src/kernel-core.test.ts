@@ -217,3 +217,20 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   const raised = (buildBodies(R, [cl({ sketch: [circ(10, 7, 1)] })])[0] as any).boundingBox.bounds as number[][]; near(raised[0][2], 6, 0.01, 'start height 7 moves the coil up');
   for (const [nm, s] of [['pitch 0', cl({ pitch: 0 })], ['no pitch', cl({ pitch: undefined })], ['height 0', cl({ depth: 0 })], ['pitch below wire diameter', cl({ pitch: 1.5 })], ['circle crossing the axis', cl({ sketch: [circ(0.5, 0, 1)] })], ['rectangle', cl({ sketch: [rect(5, 0, 7, 2)] })], ['join', cl({ op: 'join' })], ['too many turns', cl({ depth: 2000, pitch: 5 })]] as [string, Spec][]) { let t = false; try { buildBodies(R, [plate, s]); } catch { t = true; } if (!t) { console.error('FAIL coil must be rejected: ' + nm); process.exit(1); } console.log('ok coil rejected: ' + nm); }
 }
+// Combine: boolean between two separate solids (target body + tool body, 1-based)
+const cbA: Spec = { kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 10 };
+const cbB: Spec = { kind: 'extrude', sketch: [rect(10, 0, 30, 20)], depth: 10 };
+const cbFar: Spec = { kind: 'extrude', sketch: [rect(40, 0, 60, 20)], depth: 10 };
+const cb = (op: any, extra: Partial<Spec> = {}) => buildBodies(R, [cbA, cbB, { kind: 'combine', sketch: [], depth: 0, op, tgt: 1, tool: 2, ...extra }]);
+near(cb('join').length, 1, 0, 'combine join leaves one body');
+near(V(cb('join')), 6000, 1e-6, 'combine join of two overlapping 4000 mm3 boxes counts the overlap once: 6000');
+near(V(cb('cut')), 2000, 1e-6, 'combine subtract removes the 2000 mm3 overlap: 2000');
+near(V(cb('intersect')), 2000, 1e-6, 'combine intersect keeps only the overlap: 2000');
+near(V(buildBodies(R, [cbA, cbB, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'cut', tgt: 2, tool: 1 }])), 2000 + 4000, 1e-6, 'combine on bodies 2 and 1 leaves body 1 untouched in the list');
+const cbRej = (nm: string, feats: Spec[], re: RegExp) => { let hit = false; try { buildBodies(R, feats); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL combine ' + nm + ' should be rejected'); process.exit(1); } console.log('ok combine ' + nm + ' rejected'); };
+cbRej('with one body', [cbA, { kind: 'combine', sketch: [], depth: 0, op: 'join', tgt: 1, tool: 2 }], /at least two separate solids/);
+cbRej('with the same body twice', [cbA, cbB, { kind: 'combine', sketch: [], depth: 0, op: 'join', tgt: 1, tool: 1 }], /must be different bodies/);
+cbRej('with a body number out of range', [cbA, cbB, { kind: 'combine', sketch: [], depth: 0, op: 'join', tgt: 1, tool: 3 }], /whole numbers from 1 to 2/);
+cbRej('join on bodies that do not touch', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'join', tgt: 1, tool: 2 }], /must touch or overlap/);
+cbRej('subtract with no overlap', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'cut', tgt: 1, tool: 2 }], /does not overlap the target/);
+cbRej('intersect with no overlap', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'intersect', tgt: 1, tool: 2 }], /result is empty/);
