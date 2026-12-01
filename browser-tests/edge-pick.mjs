@@ -56,4 +56,27 @@ ok('the file keeps version 1 and stores the picked points', d.version === 1 && d
 await p.evaluate((t) => window.__cad.load(t), saved); await w(5000);
 ok('after reopen the same two edges are filleted', Math.abs((await vsum()) - v1) < 6);
 ok('after reopen the tree still says two picked edges', /2 picked edges/.test(await txt('tree')));
+// Shell: the picked face is the one that stays open. Fresh part.
+await p.goto(url, { waitUntil: 'networkidle0' }); await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'networkidle0' }); await w(1000);
+await p.click('#startsk'); await p.click('#ppxy'); await w(400);
+await p.click('[data-tool="rect"]'); await click(0, 0); await click(40, 30); await w(300);
+await p.$eval('#finish', (e) => e.click()); await w(900);
+await p.$eval('#extrude', (e) => e.click()); await w(400); await setNum('depth', 10); await p.$eval('#dok', (e) => e.click()); await w(3500);
+ok('the fresh plate is 12000 mm3', near(await vsum(), 12000));
+await p.click('#she'); await w(500);
+ok('the picked row is shown for Shell', await vis('pickrow'));
+ok('Shell says the Edges choice picks the face left open', /left open/.test(await txt('mdlgmsg')));
+const topPt = await p.evaluate(() => window.__cad.screenOf([20, 15, 10]));
+await p.mouse.click(topPt[0], topPt[1]); await w(500);
+ok('clicking the top face picks it for Shell', (await p.evaluate(() => window.__cad.facePick())).length === 1 && (await txt('pickcount')) === '1');
+await setNum('msize', 2); await p.$eval('#mok', (e) => e.click()); await w(5000);
+let vSh = await vsum(); console.log('shell with a picked open face', vSh.toFixed(2));
+ok('Shell on the picked top face leaves 4512 mm3 (the side face would be 6072)', Math.abs(vSh - 4512) < 4);
+ok('the model browser says the picked face stays open', /picked face stays open/.test(await txt('tree')));
+await p.screenshot({ path: '/downloads/shell-face-live.png' });
+const saved2 = await p.evaluate(() => window.__cad.serialize()); const d2 = JSON.parse(saved2);
+console.log('saved shell', JSON.stringify([d2.features[1].kind, d2.features[1].edges, d2.features[1].fpick]));
+ok('the file keeps version 1 and stores the picked face', d2.version === 1 && d2.features[1].edges === 'picked' && d2.features[1].fpick.length === 1);
+await p.evaluate((t) => window.__cad.load(t), saved2); await w(5000);
+ok('after reopen the same face is open', Math.abs((await vsum()) - vSh) < 6);
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
