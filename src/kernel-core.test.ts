@@ -154,3 +154,12 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   if (!ta) { console.error('FAIL asymmetric with a negative distance B must be rejected'); process.exit(1); } console.log('ok asymmetric with a negative distance B is rejected');
   near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(5, 5, 15, 15)], depth: 5, dir: 'asym', depth2: 15, op: 'cut' }])), 12000 - 10 * 10 * 5, 0.01, 'asymmetric cut: removes the 10x10x5 part inside the plate');
 }
+// Through All (Cut only): the distance is ignored and the cut reaches every solid.
+{ const tc = (o: Partial<Spec>): Spec => ({ kind: 'extrude', sketch: [rect(5, 5, 15, 15)], depth: 1, op: 'cut', thru: true, ...o });
+  near(V(buildBodies(R, [plate, tc({})])), 12000 - 1000, 0.01, 'through all cut (normal, plane at z 0, distance 1 ignored): removes 10x10x10');
+  near(V(buildBodies(R, [plate, tc({ dir: 'sym' })])), 12000 - 1000, 0.01, 'through all cut (symmetric)');
+  near(V(buildBodies(R, [plate, tc({ dir: 'flip', off: 50 })])), 12000 - 1000, 0.01, 'through all cut from a plane offset 50 above, flipped down');
+  near(V(buildBodies(R, [plate, tc({ off: -80 })])), 12000 - 1000, 0.01, 'through all cut from a plane offset 80 below, going up');
+  near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(5, 5, 15, 15)], depth: 1, op: 'cut' }])), 12000 - 100, 0.01, 'the same cut without Through All removes only distance 1');
+  for (const [nm, s] of [['join', tc({ op: 'join' })], ['asym', tc({ dir: 'asym', depth2: 2 })], ['revolve', tc({ kind: 'revolve' })]] as [string, Spec][]) { let t = false; try { buildBodies(R, [plate, s]); } catch { t = true; } if (!t) { console.error('FAIL through all must be rejected for ' + nm); process.exit(1); } console.log('ok through all rejected for ' + nm); }
+}
