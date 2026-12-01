@@ -1251,6 +1251,36 @@ let fpDown: { x: number; y: number } | null = null;
 v3.addEventListener('pointerdown', (e) => { fpDown = { x: e.clientX, y: e.clientY }; });
 /** Edges picked with the mouse in the 3D view for Fillet / Chamfer: world points that sit on the edge lines. */
 let edgePick: number[][] = []; let facePts: number[][] = []; let edgePickOn = false;
+/** The edge segment or face triangle under the mouse while a picking dialog is open. */
+const hlGeo = new THREE.BufferGeometry(); hlGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(18), 3));
+const hlLine = new THREE.LineSegments(hlGeo, new THREE.LineBasicMaterial({ color: 0xffb020, depthTest: false, transparent: true }));
+hlLine.visible = false; hlLine.renderOrder = 9; scene.add(hlLine);
+const hlHide = () => { hlLine.visible = false; };
+const hlSet = (pts: number[][]) => { const a = hlGeo.getAttribute('position') as THREE.BufferAttribute; a.setXYZ(0, pts[0][0], pts[0][1], pts[0][2]); a.setXYZ(1, pts[1][0], pts[1][1], pts[1][2]); a.needsUpdate = true; hlLine.visible = true; };
+const hlTri = (pts: number[][]) => { const a = hlGeo.getAttribute('position') as THREE.BufferAttribute; for (let i = 0; i < 6; i++) { const q = pts[i % 3]; a.setXYZ(i, q[0], q[1], q[2]); } a.needsUpdate = true; hlLine.visible = true; };
+v3.addEventListener('pointermove', (e) => {
+  if (!edgePickOn) { hlHide(); return; }
+  const r = v3.getBoundingClientRect(); const rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera3);
+  rc.params.Line.threshold = 0.8;
+  const meshes = group.children.filter((c) => (c as any).isMesh && !c.userData.wp && !c.userData.wax && !c.userData.wpt);
+  if ((modKind as string) === 'hole' || modKind === 'shell') {
+    const fh = rc.intersectObjects(meshes, false)[0];
+    if (!fh || !fh.face) { hlHide(); return; }
+    const g = (fh.object as THREE.Mesh).geometry; const pos = g.getAttribute('position');
+    const tri: number[][] = [];
+    for (const k of [fh.face.a, fh.face.b, fh.face.c]) { const q = new THREE.Vector3(pos.getX(k), pos.getY(k), pos.getZ(k)).applyMatrix4(fh.object.matrixWorld); tri.push([q.x, q.y, q.z]); }
+    hlTri(tri); return;
+  }
+  const lines = group.children.filter((c) => (c as any).isLineSegments && !c.userData.sk && !c.userData.wp && !c.userData.wax && !c.userData.wpt);
+  const lh = rc.intersectObjects(lines, false)[0];
+  if (!lh || lh.index === undefined) { hlHide(); return; }
+  const g = (lh.object as THREE.LineSegments).geometry; const pos = g.getAttribute('position');
+  const i0 = Math.floor(lh.index / 2) * 2;
+  const p1 = new THREE.Vector3(pos.getX(i0), pos.getY(i0), pos.getZ(i0)).applyMatrix4(lh.object.matrixWorld);
+  const p2 = new THREE.Vector3(pos.getX(i0 + 1), pos.getY(i0 + 1), pos.getZ(i0 + 1)).applyMatrix4(lh.object.matrixWorld);
+  hlSet([[p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z]]);
+});
 const pickCount = (n: number) => { const e = document.getElementById('pickcount'); if (e) e.textContent = String(n); };
 v3.addEventListener('pointerup', (e) => {
   if (!edgePickOn || !fpDown || Math.hypot(e.clientX - fpDown.x, e.clientY - fpDown.y) > 5) return;
@@ -1476,7 +1506,7 @@ function openMod(k: 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combin
 }
 $('fil').onclick = () => openMod('fillet'); $('cha').onclick = () => openMod('chamfer'); $('she').onclick = () => openMod('shell'); $('dra').onclick = () => openMod('draft'); $('spl').onclick = () => openMod('split'); $('cmb').onclick = () => openMod('combine'); $('pat').onclick = () => openMod('pattern'); $('mir').onclick = () => openMod('mirror'); $('thk').onclick = () => openMod('thicken'); $('dir').onclick = () => openMod('direct'); { const tb = document.getElementById('thr'); if (tb) tb.onclick = () => { const src = modEdit !== null ? features[modEdit].sketch : pending; if (!src || !src.some((e) => e.t === 'circle')) { msg('Thread: finish a sketch with one circle first (its diameter is the thread diameter).'); return; } openMod('thread'); }; }
 { const rb = document.getElementById('rib'); if (rb) rb.onclick = () => { if (!pending) { msg('Rib: finish a sketch with one straight line first.'); return; } openMod('rib'); }; } $('htyp').onchange = () => holeRows(); $('ptyp').onchange = () => patternRows();
-$('mcancel').onclick = () => { $('mdlg').classList.remove('show'); modKind = null; modEdit = null; edgePickOn = false; edgePick = []; facePts = []; };
+$('mcancel').onclick = () => { $('mdlg').classList.remove('show'); modKind = null; modEdit = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); };
 { const pc = document.getElementById('pickclear'); if (pc) pc.onclick = () => { edgePick = []; facePts = []; pickCount(0); msg('Picked edges cleared. Click edges in the 3D view to pick them again.'); }; }
 function editMod(i: number) {
   const f = features[i];
@@ -1505,7 +1535,7 @@ $('mok').onclick = async () => {
     const hf: Feature = { kind: 'hole', depth: dp, sketch: [{ t: 'circle', c: { x: hx, y: hy }, r: hd / 2 }], geo: new THREE.BufferGeometry(), ...(hty !== 'simple' ? { htype: hty, hd2: hd2v } : {}), ...(hty === 'cbore' ? { hdep2: hdv2 } : {}), ...(hty === 'csink' ? { hang: hng } : {}) };
     const hl = modEdit !== null ? features.map((x, k) => (k === modEdit ? hf : x)) : [...features, hf]; const hsel = modEdit ?? hl.length - 1;
     if (!(await applyFeatures(hl))) return;
-    sel = hsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; edgePickOn = false; edgePick = []; facePts = []; rebuild(); tree(); refreshButtons();
+    sel = hsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); rebuild(); tree(); refreshButtons();
     msg(`Hole applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
   }
   if (modKind === 'rib') {
@@ -1601,7 +1631,7 @@ $('mok').onclick = async () => {
     : { kind: modKind, depth: size, sketch: [], geo: new THREE.BufferGeometry(), ...(modKind === 'draft' ? {} : { edges, ...(isFilCha && edges === 'picked' ? { epick: edgePick.map((p) => [...p]) } : {}), ...(modKind === 'shell' && edges === 'picked' ? { fpick: facePts.map((p) => [...p]) } : {}) }) };
   const ml = modEdit !== null ? features.map((x, k) => (k === modEdit ? f : x)) : [...features, f]; const msel = modEdit ?? ml.length - 1;
   if (!(await applyFeatures(ml))) return;
-  sel = msel; modEdit = null; $('mdlg').classList.remove('show'); const k = modKind; modKind = null; edgePickOn = false; edgePick = []; facePts = []; rebuild(); tree(); refreshButtons();
+  sel = msel; modEdit = null; $('mdlg').classList.remove('show'); const k = modKind; modKind = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); rebuild(); tree(); refreshButtons();
   msg(`${k[0].toUpperCase() + k.slice(1)} applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`);
 };
 $('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); };
@@ -1652,6 +1682,7 @@ async function load(text: string) {
 (window as any).__cad.screenOf = (p: number[]) => { const q = new THREE.Vector3(p[0], p[1], p[2]).project(camera3); const r = v3.getBoundingClientRect(); return [r.left + ((q.x + 1) / 2) * r.width, r.top + ((1 - q.y) / 2) * r.height]; };
 (window as any).__cad.edgePick = () => edgePick.map((p) => [...p]);
 (window as any).__cad.facePick = () => facePts.map((p) => [...p]);
+(window as any).__cad.highlight = () => ({ visible: hlLine.visible, points: (hlGeo.getAttribute('position') as THREE.BufferAttribute).count });
 (window as any).__cad.sketch3d = () => ({ shown: showSketches, groups: group.children.filter((c) => c.userData.sk).length });
 (window as any).__cad.workPlanes = () => workPlanes.map((w) => ({ ...w }));
 (window as any).__cad.wpShown = () => ({ shown: showWPs, meshes: group.children.filter((c) => c.userData.wp).length });
