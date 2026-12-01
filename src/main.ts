@@ -725,6 +725,7 @@ async function applyFeatures(next: Feature[]): Promise<boolean> {
   if (needsKernel(next)) {
     msg('Computing solid (the first time this loads the geometry kernel)...');
     try { bodies = await computeBodies(next.map(specOf)); } catch (e) { msg((e as Error).message); return false; }
+    if (bodies) msg(`${next.length} feature(s). Total volume: ${bodies.reduce((s, b) => s + volume(b.geo), 0).toFixed(1)} mm³`);
   }
   shown?.forEach((b) => b.geo.dispose()); shown = bodies; features = next; return true;
 }
