@@ -111,4 +111,20 @@ ok('the sketch saved 5 driving dimensions (len, dia, w, h, rad)', dm.length === 
 ok('the saved values are 75, 40, 60, 25, 25', dm.length === 5 && dm[0].v === 75 && dm[1].v === 40 && dm[2].v === 60 && dm[3].v === 25 && dm[4].v === 25);
 ok('the file stays version 1', saved.version === 1);
 await p.screenshot({ path: '/downloads/dim-entry-live.png' });
+// 9. every dialog has a cancel or close button
+const dlgs = ['dlg', 'mdlg', 'xdlg', 'pp', 'ctxm', 'dimbox'];
+const missing = await p.evaluate((ids) => ids.filter((id) => { const el = document.getElementById(id); if (!el) return true; const btns = [...el.querySelectorAll('button')]; return !btns.some((b) => /cancel|close/i.test(b.textContent + ' ' + b.id + ' ' + (b.title || '')) || /cancel/i.test(b.id)); }), dlgs);
+console.log('dialogs without a close button', JSON.stringify(missing));
+ok('every dialog has a cancel or close button', missing.length === 0);
+// 10. the value box closes without changing anything
+await p.click('#startsk'); await p.click('#ppxy'); await w(400);
+const before = (await sk()).filter((e) => e.t === 'line').length;
+await p.click('[data-tool="line"]'); await click(0, 0); await click(20, 0);
+ok('the value box opens after drawing', await shown('dimbox'));
+ok('the value box has a visible close button', await shown('dimcancel'));
+await p.$eval('#dimcancel', (e) => e.click()); await w(400);
+ok('the close button hides the box', !(await shown('dimbox')));
+const L1 = (await sk()).filter((e) => e.t === 'line');
+ok('closing the box keeps the drawn length', L1.length === before + 1 && near(lineLen(L1[L1.length - 1]), 20, 1e-6));
+ok('the status line says nothing changed', /Nothing changed/.test(await txt('msg')));
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
