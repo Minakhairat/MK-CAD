@@ -294,3 +294,16 @@ const impSeed = buildBodies(R, [{ kind: 'mirror', sketch: [], depth: 0, plane: '
 near(impSeed.length, 2, 0, 'a seeded build mirrors the seeded body');
 near(V(impSeed), 16000, 1e-6, 'the seeded mirror keeps both volumes');
 let impNo = false; try { buildBodies(R, [{ kind: 'import', sketch: [], depth: 0 }]); } catch (e) { impNo = /has no solid/.test((e as Error).message); } if (!impNo) { console.error('FAIL import with no shapes should be rejected'); process.exit(1); } console.log('ok an import feature with no shapes is rejected');
+// Extrude To: extrude up to a plane position along the sketch normal
+const toB = (extra: Partial<Spec>) => buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', ...extra }]);
+near(V(toB({ to: 25 })), 10000, 1e-6, 'To a plane at 25 mm from a sketch at 0 gives 20x20x25 = 10000 mm3');
+const toB2 = toB({ to: 25, off: 5 });
+near(V(toB2), 8000, 1e-6, 'To 25 mm from a sketch at 5 mm gives 20 mm of height = 8000 mm3');
+const tz2 = (toB2[0] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(tz2[0][2] - 5) < 1e-6 && Math.abs(tz2[1][2] - 25) < 1e-6)) { console.error('FAIL To should span z 5..25', JSON.stringify(tz2)); process.exit(1); } console.log('ok the To body spans z 5..25');
+near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 0, dir: 'to', to: 5, op: 'cut' }])), 12000 - Math.PI * 25 * 5, 0.01, 'To with Cut removes a 5 mm deep pocket');
+const toRej = (spec: Spec, re: RegExp, m: string) => { let hit = false; try { buildBodies(R, [spec]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
+toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: 3, off: 5 }, /must be above the sketch plane/, 'To below the sketch plane is rejected');
+toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: NaN }, /must be a number/, 'To with a non-numeric plane is rejected');
+toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: 20, thru: true, op: 'cut' }, /Through All works only/, 'To together with Through All is rejected');
+toRej({ kind: 'sweep', sketch: [rect(0, 0, 20, 20)], depth: 1, dir: 'to', to: 20, path: [{ u: 0, w: 20 }] }, /To works only with Extrude/, 'To on a Sweep is rejected');
