@@ -34,6 +34,7 @@ console.log('feat',JSON.stringify(dj.features.map(f=>({kind:f.kind,depth:f.depth
 ok('file stores dir asym with distance B, version 1',dj.version===1&&dj.features[0].dir==='asym'&&dj.features[0].depth===10&&dj.features[0].depth2===4);
 await p.evaluate((t)=>window.__cad.load(t),JSON.stringify(dj));await w(3000);
 bb=await bbox();ok('after save and reopen the asymmetric block is still z -4..10',Math.abs(bb[0][2]+4)<1e-3&&Math.abs(bb[1][2]-10)<1e-3);
+await p.$eval('#depth2',e=>e.value='99');
 // editing the sketch reopens the dialog with Asymmetric still chosen and Distance B filled in
 await p.evaluate(()=>{const n=[...document.querySelectorAll('#tree .node')].find(x=>/^Sketch1$/.test(x.textContent.trim()));if(n)n.ondblclick(new MouseEvent('dblclick'))});await w(1500);
 await finish();await w(600);
@@ -50,6 +51,12 @@ bb=await bbox();console.log('flip bbox',JSON.stringify(bb));
 ok('switching to Flip gives z -10..0 (Distance B not applied)',Math.abs(bb[0][2]+10)<1e-3&&Math.abs(bb[1][2])<1e-3);
 const dj2=JSON.parse(await p.evaluate(()=>window.__cad.serialize()));
 ok('flip feature stores no depth2',dj2.features[0].dir==='flip'&&dj2.features[0].depth2===undefined);
+// Force the kernel path with a cut below the plane. It must see distance B too.
+const boolFile = { ...dj, features: [...dj.features, { kind: 'extrude', sketch: [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: 10, y: 10 } }], depth: 4, dir: 'flip', op: 'cut' }] };
+await p.evaluate(t=>window.__cad.load(t),JSON.stringify(boolFile));await w(3500);
+v=await vols(); console.log('boolean volume',JSON.stringify(v));
+ok('kernel cut below the sketch plane sees distance B: 5600 - 400 = 5200',Math.abs(v.reduce((s,x)=>s+x,0)-5200)<3);
+await p.evaluate(t=>window.__cad.load(t),JSON.stringify(dj));await w(3000);
 await p.evaluate(()=>document.querySelector('[data-view="home"]').click());await w(1200);
 await p.screenshot({path:'/downloads/asym-live.png'});
 await b.close();process.exit(bad);
