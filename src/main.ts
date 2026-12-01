@@ -851,6 +851,19 @@ function addSketchCurves() {
   add(pending, curPlane, curOrient, curOff);
   features.forEach((f) => add(f.sketch, f.plane ?? 'XY', f.orient, f.off));
 }
+/** Saved Work Planes drawn in the 3D view as translucent amber squares, at the plane's own offset. */
+let showWPs = true;
+function wpMesh(p: PlaneId, off: number, half = 30): THREE.Group {
+  const g = new THREE.Group(); g.userData.wp = true;
+  const geo = new THREE.PlaneGeometry(half * 2, half * 2);
+  g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xe8a33a, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })));
+  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xb8862b, transparent: true, opacity: 0.85 })));
+  if (p === 'YZ') { g.rotation.y = Math.PI / 2; g.position.x = off; }
+  else if (p === 'XZ') { g.rotation.x = Math.PI / 2; g.position.y = -off; }
+  else g.position.z = off;
+  return g;
+}
+function addWorkPlanes() { if (!showWPs) return; workPlanes.forEach((w) => group.add(wpMesh(w.p, w.o))); }
 function rebuild() {
   group.clear();
   if (shown) {
@@ -858,6 +871,7 @@ function rebuild() {
       group.add(new THREE.Mesh(b.geo, new THREE.MeshStandardMaterial({ color: 0x5b9bf0, metalness: 0.25, roughness: 0.55, side: THREE.DoubleSide })), new THREE.LineSegments(new THREE.EdgesGeometry(b.geo, 30), new THREE.LineBasicMaterial({ color: 0x1c2533 })));
     });
     addSketchCurves();
+    addWorkPlanes();
     return;
   }
   features.forEach((f, i) => {
@@ -867,6 +881,7 @@ function rebuild() {
     group.add(m, ed);
   });
   addSketchCurves();
+  addWorkPlanes();
 }
 function setView(v: string) {
   const box = new THREE.Box3().setFromObject(group);
@@ -917,6 +932,11 @@ function tree() {
     if (click) n.onclick = click; if (dbl) n.ondblclick = dbl; t.append(n);
   };
   node('Part1', 0, 'p'); node(`Solid Bodies(${shown ? shown.length : features.length})`, 1, ''); node('View: Master', 1, ''); node(showSketches ? 'Sketches: shown (click to hide)' : 'Sketches: hidden (click to show)', 1, '', () => { showSketches = !showSketches; rebuild(); tree(); msg(showSketches ? 'Sketch curves are shown on the model.' : 'Sketch curves are hidden. The sketches themselves are unchanged.'); }); node('Origin', 1, 'o'); node('XY Plane', 2, ''); node('X Axis', 2, ''); node('Y Axis', 2, '');
+  if (workPlanes.length) {
+    node(showWPs ? 'Work Planes: shown (click to hide)' : 'Work Planes: hidden (click to show)', 1, '', () => { showWPs = !showWPs; rebuild(); tree(); msg(showWPs ? 'Work Planes are shown in the 3D view.' : 'Work Planes are hidden. The saved planes themselves are unchanged.'); });
+    node(`Work Planes(${workPlanes.length})`, 2, 'o');
+    workPlanes.forEach((w) => node(`${w.n}  (${w.p}, offset ${w.o} mm${w.r || w.f ? ', rotated/flipped' : ''}) - click to sketch`, 3, 'o', () => { const b = document.getElementById('ppwpbase') as HTMLSelectElement | null, po = document.getElementById('ppoff') as HTMLInputElement | null, ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; if (b) b.value = w.p; if (po) po.value = String(w.o); if (ro) ro.value = String(w.r); if (fl) fl.checked = w.f; pickPlane(w.p); msg(`Sketch started on Work Plane "${w.n}" (${w.p}, offset ${w.o} mm).`); }));
+  }
   features.forEach((f, i) => {
     if (f.kind === 'hole') { const c = f.sketch[0] as any; node(`Hole${i + 1}  (${f.htype === 'cbore' ? `counterbore Ø${(f.hd2 ?? 0).toFixed(2)} × ${f.hdep2 ?? 0} deep, ` : f.htype === 'csink' ? `countersink Ø${(f.hd2 ?? 0).toFixed(2)} at ${f.hang ?? 90}°, ` : ''}Ø${(2 * c.r).toFixed(2)} mm at ${c.c.x}, ${c.c.y}; ${f.depth > 0 ? f.depth + ' mm deep' : 'through all'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
     if (f.kind === 'import') { node(`Import${i + 1}  (${f.iname ?? 'STEP part'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }); return; }
@@ -1121,7 +1141,7 @@ function renderWP(): void {
   workPlanes.forEach((w, i) => {
     const b = document.createElement('button'); b.textContent = `${w.n} (${w.p}, off ${w.o}${w.r || w.f ? ', rotated/flipped' : ''})`; b.className = 'wpb';
     b.onclick = () => { (document.getElementById('ppoff') as HTMLInputElement).value = String(w.o); (document.getElementById('pprot') as HTMLSelectElement).value = String(w.r); (document.getElementById('ppflip') as HTMLInputElement).checked = w.f; pickPlane(w.p); };
-    const d = document.createElement('button'); d.textContent = 'x'; d.title = 'Delete this Work Plane (sketches already made on it are unchanged)'; d.className = 'wpd'; d.onclick = () => { workPlanes = workPlanes.filter((_, j) => j !== i); renderWP(); msg(`Work Plane "${w.n}" deleted. Existing sketches keep their own plane.`); };
+    const d = document.createElement('button'); d.textContent = 'x'; d.title = 'Delete this Work Plane (sketches already made on it are unchanged)'; d.className = 'wpd'; d.onclick = () => { workPlanes = workPlanes.filter((_, j) => j !== i); renderWP(); tree(); rebuild(); msg(`Work Plane "${w.n}" deleted. Existing sketches keep their own plane.`); };
     box.append(b, d);
   });
   if (!workPlanes.length) box.textContent = 'No Work Planes saved yet.';
@@ -1133,15 +1153,20 @@ $('ppwpsave').onclick = () => {
   const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement).value); const o = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0;
   const base = (document.getElementById('ppwpbase') as HTMLSelectElement).value as PlaneId;
   workPlanes.push({ n: name, p: base, o, r: (parseInt((document.getElementById('pprot') as HTMLSelectElement).value, 10) || 0) % 4, f: (document.getElementById('ppflip') as HTMLInputElement).checked });
-  (document.getElementById('ppwpname') as HTMLInputElement).value = ''; renderWP(); msg(`Work Plane "${name}" saved (${base}, offset ${o} mm). It is stored in the file.`);
+  (document.getElementById('ppwpname') as HTMLInputElement).value = ''; renderWP(); tree(); rebuild(); msg(`Work Plane "${name}" saved (${base}, offset ${o} mm). It is stored in the file and listed in the model browser; click it there to sketch on it.`);
 };
-$('startsk').onclick = () => { facePick = false; editing = null; renderWP(); $('pp').classList.add('show'); };
-const pickPlane = (p: PlaneId) => { $('pp').classList.remove('show'); const keptPlane = pending ? curPlane : null, keptOr = pending ? curOrient : null; if (!pending) { curPlane = p; { const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement | null)?.value ?? '0'); curOff = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0; } const ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; curOrient = { r: ((ro ? parseInt(ro.value, 10) || 0 : 0) % 4) as 0 | 1 | 2 | 3, f: !!fl?.checked }; } const asked = (document.getElementById('pprot') as HTMLSelectElement | null); const askOr = { r: asked ? (parseInt(asked.value, 10) || 0) % 4 : 0, f: !!(document.getElementById('ppflip') as HTMLInputElement | null)?.checked }; startSketch(); if (keptPlane && (keptPlane !== p || (keptOr && ((keptOr.r ?? 0) !== askOr.r || !!keptOr.f !== askOr.f)))) msg(`Resuming the saved unfinished sketch: it keeps its own plane (${keptPlane}${keptOr && (keptOr.r || keptOr.f) ? ', rotated/flipped' : ''}). The plane you picked was not used. Finish or cancel it first to start on a different plane.`); };
-$('ppxy').onclick = () => pickPlane('XY');
+/** Work Plane mode of the plane dialog: the same dialog makes a named Work Plane instead of starting a sketch. */
+let wpMode = false;
+const ppHead = (t: string) => { const h = document.getElementById('pph'); if (h) h.textContent = t; };
+const setWpBase = (p: PlaneId) => { (document.getElementById('ppwpbase') as HTMLSelectElement).value = p; msg(`Work Plane base set to ${p}. Set the offset and the axes, type a name, then Save Work Plane.`); };
+$('startsk').onclick = () => { wpMode = false; ppHead('Start 2D Sketch: select a plane'); facePick = false; editing = null; renderWP(); $('pp').classList.add('show'); };
+$('pln').onclick = () => { if (pending) { msg('An unfinished sketch exists. Finish or cancel it first.'); return; } wpMode = true; facePick = false; editing = null; ppHead('Work Plane: pick a base plane or a face, then name it and Save'); renderWP(); $('pp').classList.add('show'); msg('Work Plane: pick a face on the part, or set the base plane, offset and axes, then type a name and click Save Work Plane.'); };
+const pickPlane = (p: PlaneId) => { wpMode = false; $('pp').classList.remove('show'); const keptPlane = pending ? curPlane : null, keptOr = pending ? curOrient : null; if (!pending) { curPlane = p; { const po = parseFloat((document.getElementById('ppoff') as HTMLInputElement | null)?.value ?? '0'); curOff = isFinite(po) && Math.abs(po) <= 10000 ? Math.round(po * 1e6) / 1e6 : 0; } const ro = document.getElementById('pprot') as HTMLSelectElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; curOrient = { r: ((ro ? parseInt(ro.value, 10) || 0 : 0) % 4) as 0 | 1 | 2 | 3, f: !!fl?.checked }; } const asked = (document.getElementById('pprot') as HTMLSelectElement | null); const askOr = { r: asked ? (parseInt(asked.value, 10) || 0) % 4 : 0, f: !!(document.getElementById('ppflip') as HTMLInputElement | null)?.checked }; startSketch(); if (keptPlane && (keptPlane !== p || (keptOr && ((keptOr.r ?? 0) !== askOr.r || !!keptOr.f !== askOr.f)))) msg(`Resuming the saved unfinished sketch: it keeps its own plane (${keptPlane}${keptOr && (keptOr.r || keptOr.f) ? ', rotated/flipped' : ''}). The plane you picked was not used. Finish or cancel it first to start on a different plane.`); };
+$('ppxy').onclick = () => (wpMode ? setWpBase('XY') : pickPlane('XY'));
 const ppxz = document.getElementById('ppxz'), ppyz = document.getElementById('ppyz');
-if (ppxz) ppxz.onclick = () => pickPlane('XZ');
-if (ppyz) ppyz.onclick = () => pickPlane('YZ');
-$('ppx').onclick = () => $('pp').classList.remove('show');
+if (ppxz) ppxz.onclick = () => (wpMode ? setWpBase('XZ') : pickPlane('XZ'));
+if (ppyz) ppyz.onclick = () => (wpMode ? setWpBase('YZ') : pickPlane('YZ'));
+$('ppx').onclick = () => { wpMode = false; $('pp').classList.remove('show'); };
 /** Sketch on a face: ray -> flat face lying in an X, Y or Z plane -> the sketch plane/offset/flip that reproduces it (outward normal = sketch normal). */
 type FaceHit = { plane: PlaneId; off: number; flip: boolean; text: string };
 function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
@@ -1163,6 +1188,8 @@ function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
   return { plane, off: off === 0 ? 0 : off, flip, text: `${'XYZ'[k]} = ${c} mm, facing ${sgn > 0 ? '+' : '-'}${'XYZ'[k]}` };
 }
 let facePick = false;
+/** Work Plane mode: take the base plane, offset and flip from the face, then reopen the dialog so it can be named. */
+const wpFromFace = (r: FaceHit) => { const b = document.getElementById('ppwpbase') as HTMLSelectElement | null, po = document.getElementById('ppoff') as HTMLInputElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null; if (b) b.value = r.plane; if (po) po.value = String(r.off); if (fl) fl.checked = r.flip; wpMode = true; ppHead('Work Plane from a face: name it and Save'); renderWP(); $('pp').classList.add('show'); msg(`Work Plane base taken from the face (${r.text}): plane ${r.plane}${r.flip ? ' flipped' : ''}, offset ${r.off} mm. Type a name and click Save Work Plane.`); };
 const startOnFace = (r: FaceHit) => { const po = document.getElementById('ppoff') as HTMLInputElement | null, fl = document.getElementById('ppflip') as HTMLInputElement | null, ro = document.getElementById('pprot') as HTMLSelectElement | null; if (po) po.value = String(r.off); if (fl) fl.checked = r.flip; if (ro) ro.value = '0'; pickPlane(r.plane); msg(`Sketch started on the face (${r.text}): plane ${r.plane}${r.flip ? ' flipped' : ''}, offset ${r.off} mm.`); };
 { const pf = document.getElementById('ppface'); if (pf) pf.onclick = () => { if (pending) { msg('An unfinished sketch exists. Finish or cancel it before starting one on a face.'); return; } if (!features.length) { msg('There is no part yet. Make a feature first.'); return; } $('pp').classList.remove('show'); editing = null; facePick = true; msg('Click a flat face of the part to sketch on it. Click Start 2D Sketch again to choose a plane instead.'); }; }
 let fpDown: { x: number; y: number } | null = null;
@@ -1170,7 +1197,7 @@ v3.addEventListener('pointerdown', (e) => { fpDown = { x: e.clientX, y: e.client
 v3.addEventListener('pointerup', (e) => {
   if (!facePick || !fpDown || Math.hypot(e.clientX - fpDown.x, e.clientY - fpDown.y) > 5) return;
   const r = v3.getBoundingClientRect(); const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera3);
-  const f = faceFromRay(rc); if (typeof f === 'string') { msg(f); return; } facePick = false; startOnFace(f);
+  const f = faceFromRay(rc); if (typeof f === 'string') { msg(f); return; } facePick = false; if (wpMode) wpFromFace(f); else startOnFace(f);
 });
 
 function editFeature(i: number) { if (isMod(features[i].kind)) { editMod(i); return; } editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; curOff = features[i].off ?? 0; const prjNote = startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.` + (prjNote ? ' ' + prjNote : '')); }
@@ -1494,6 +1521,8 @@ async function load(text: string) {
 (window as any).__cad = { faceAt: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => faceFromRay(new THREE.Raycaster(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize())), lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
 (window as any).__cad.sketch3d = () => ({ shown: showSketches, groups: group.children.filter((c) => c.userData.sk).length });
+(window as any).__cad.workPlanes = () => workPlanes.map((w) => ({ ...w }));
+(window as any).__cad.wpShown = () => ({ shown: showWPs, meshes: group.children.filter((c) => c.userData.wp).length });
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
