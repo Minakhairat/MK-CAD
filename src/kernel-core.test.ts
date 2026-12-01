@@ -335,6 +335,25 @@ dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [0, 0, 0] }, /nothing would c
 dirRej({ kind: 'direct', sketch: [], depth: 0 }, /three numbers/, 'a missing move is rejected');
 dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [0, 0, 200000] }, /between -100000 and 100000/, 'a move beyond the limit is rejected');
 dirRej({ kind: 'direct', sketch: [], depth: 0, mv: [1, 1, 1] }, /needs an existing solid/, 'Direct with no body is rejected', []);
+// Thread: a real modeled helical thread on a circle
+const circ = (x: number, y: number, r: number) => ({ t: 'circle', c: { x, y }, r }) as any;
+const thrB = (extra: Partial<Spec>, list: Spec[] = []) => buildBodies(R, [...list, { kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 3, ...extra }]);
+const th1 = thrB({});
+near(th1.length, 1, 0, 'a threaded shaft is one body');
+const tv = V(th1); console.log('threaded shaft volume', tv.toFixed(3));
+if (!(tv > 1130.98 && tv < 1400)) { console.error('FAIL a threaded shaft must be bigger than its plain cylinder (1130.973) and stay plausible, got', tv); process.exit(1); } console.log('ok a threaded shaft is bigger than its plain cylinder');
+{ const b1 = (th1[0] as any).boundingBox.bounds as number[][];
+  if (!(b1[1][0] > 6.4 && b1[1][0] < 8.5 && Math.abs(b1[1][2] - 10) < 1e-3 && Math.abs(b1[0][2]) < 1e-3)) { console.error('FAIL the thread should stand proud of radius 6 and be 10 mm long', JSON.stringify(b1)); process.exit(1); } console.log('ok the thread stands proud of the shaft and spans z 0..10'); }
+const thCut = buildBodies(R, [plate, { kind: 'thread', sketch: [circ(20, 15, 5)], depth: 10, pitch: 2, op: 'cut' }]);
+near(thCut.length, 1, 0, 'a threaded hole leaves one body');
+const tcv = V(thCut); console.log('plate with a threaded hole', tcv.toFixed(3));
+if (!(tcv > 11100 && tcv < 11400)) { console.error('FAIL a threaded hole in the 12000 plate should remove about 725 mm3, got', tcv); process.exit(1); } console.log('ok a threaded hole removes the hole less the thread it leaves standing');
+const thrRej = (spec: Spec, re: RegExp, m: string, list: Spec[] = []) => { let hit = false; try { buildBodies(R, [...list, spec]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
+thrRej({ kind: 'thread', sketch: [rect(0, 0, 10, 10)], depth: 10, pitch: 2 }, /needs one circle/, 'a thread on a sketch with no circle is rejected');
+thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 0.1 }, /0.2 mm or more/, 'a pitch below 0.2 mm is rejected');
+thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 8 }, /at most half the length/, 'a pitch larger than half the length is rejected');
+thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 2, op: 'cut' }, /needs an existing solid/, 'a threaded hole with no body is rejected');
+thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 2, op: 'intersect' }, /use New Solid, Join or Cut/, 'Thread with Intersect is rejected');
 // Rib: a thin wall along one sketch line, fused to the part
 const lineE = (x0: number, y0: number, x1: number, y1: number) => ({ t: 'line', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } }) as any;
 const ribB = (extra: Partial<Spec>) => buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]);
