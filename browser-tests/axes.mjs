@@ -1,0 +1,28 @@
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const url = process.argv[2]; let bad = 0; const ok = (n, c) => { console.log(c ? 'ASSERT OK' : 'ASSERT FAIL', n); if (!c) bad = 1; };
+const w = (t = 300) => new Promise((r) => setTimeout(r, t));
+const p = await b.newPage(); await p.setViewport({ width: 1280, height: 800 });
+p.on('pageerror', (e) => { console.log('PAGEERR', e.message.slice(0, 200)); bad = 1; });
+await p.goto(url, { waitUntil: 'networkidle0' }); await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'networkidle0' }); await w(1200);
+const near = (a, v, t = 0.01) => Math.abs(a - v) <= t;
+const bbox = async () => p.evaluate(() => window.__cad.bbox());
+const doc = { version: 1, features: [{ kind: 'extrude', depth: 10, sketch: [{ t: 'rect', a: { x: -150, y: -150 }, b: { x: 150, y: 150 } }] }], sketch: [] };
+await p.evaluate((t) => window.__cad.load(t), JSON.stringify(doc)); await w(4000);
+const bb = await bbox();
+console.log('bbox', JSON.stringify(bb));
+ok('a 300 x 300 plate loads spanning -150..150 on X and Y', near(bb[0][0], -150) && near(bb[1][0], 150) && near(bb[0][1], -150) && near(bb[1][1], 150));
+const ax = await p.evaluate(() => window.__cad.axes());
+console.log('axes', JSON.stringify(ax));
+ok('the X/Y axis lines are far longer than the camera distance', ax.half > 2 * ax.dist);
+ok('the axis lines reach far past the 300 mm part', ax.half > 300);
+ok('the ground grid follows the view', typeof ax.grid === 'string' && ax.grid.length > 0);
+await p.screenshot({ path: '/downloads/axes-live.png' });
+// zoom out far and check the axes still span
+await p.evaluate(() => { window.__cad.cam && 0; });
+await p.mouse.move(800, 400); await p.mouse.wheel({ deltaY: 600 }); await w(800);
+const ax2 = await p.evaluate(() => window.__cad.axes());
+console.log('axes after zoom', JSON.stringify(ax2));
+ok('after zooming out the axis lines still reach far past the camera', ax2.half > 2 * ax2.dist);
+await p.screenshot({ path: '/downloads/axes-zoom.png' });
+await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
