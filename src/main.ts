@@ -818,6 +818,20 @@ async function importShapesOf(f: Feature): Promise<any[]> {
 }
 /** Build the solid bodies for a feature list, importing any STEP features first. */
 /** Volume of the kernel result, measured by OpenCascade, not from the display mesh. */
+/** A signature of the feature list, so a cached exact measurement is only used for the part it measured. */
+const sigOf = (fs: Feature[]) => fs.map((f) => [f.kind, f.depth, f.dir ?? '', f.plane ?? '', f.off ?? 0, f.depth2 ?? 0, JSON.stringify(f.sketch)].join('~')).join('|');
+let exactCache: { key: string; vol: number; area: number; cg: { x: number; y: number; z: number } | null } | null = null;
+/** Measure the exact volume of a part with the kernel, even when the part did not need the kernel to be drawn. */
+async function exactVolumeOf(fs: Feature[]): Promise<{ vol: number; area: number; cg: { x: number; y: number; z: number } | null } | null> {
+  if (!fs.length) return null;
+  try {
+    const bs = await bodiesOf(fs);
+    const e = exactProps(bs);
+    bs.forEach((x) => x.geo.dispose());
+    exactCache = { key: sigOf(fs), ...e };
+    return e;
+  } catch { return null; }
+}
 const shownVol = () => (shown ? exactProps(shown).vol : 0);
 async function bodiesOf(list: Feature[]): Promise<KBody[]> {
   const specs: Spec[] = [];
@@ -1551,6 +1565,7 @@ $('dok').onclick = async () => {
     pending = null; pendingSrc = null; $('dlg').classList.remove('show'); dlgKind = null; rebuild(); setView('home'); tree(); refreshButtons();
     const vol = shown ? shownVol() : volume(f.geo);
     msg(`${features.length} feature(s). ${shown ? 'Total volume' : 'Volume of last'}: ${vol.toFixed(1)} mm³${op !== 'new' ? ` (${op})` : ''}${shown ? ' (exact from the kernel)' : ' (approximate: from the display mesh)'}`);
+    if (!shown) { const sig = sigOf(features); void exactVolumeOf(features).then((e) => { if (e && sig === sigOf(features)) msg(`Exact volume: ${e.vol.toFixed(2)} mm³ (measured by the geometry kernel on the solid).`); }); }
     if (mobile()) $('browser').classList.remove('open');
   } catch (err) { msg((err as Error).message); }
 };
@@ -1884,6 +1899,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.h
 
 function physProps() {
   if (shown) { const e = exactProps(shown); return { bodies: shown.length, vol: e.vol, area: e.area, cg: e.cg, exact: true }; }
+  if (exactCache && exactCache.key === sigOf(features)) return { bodies: features.length, vol: exactCache.vol, area: exactCache.area, cg: exactCache.cg, exact: true };
   const geos = features.map((f) => f.geo);
   let V = 0, A = 0, cx = 0, cy = 0, cz = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const g of geos) { const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
@@ -1893,6 +1909,9 @@ function physProps() {
   const s = V < 0 ? -1 : 1; V *= s; return { bodies: geos.length, vol: V, area: A, cg: V > 1e-12 ? { x: (cx * s) / V, y: (cy * s) / V, z: (cz * s) / V } : null, exact: false };
 }
 function physCard() {
+  if (!shown && features.length && !(exactCache && exactCache.key === sigOf(features))) {
+    void exactVolumeOf(features).then((e) => { if (e && document.getElementById('phys')) physCard(); });
+  }
   let box = document.getElementById('phys');
   if (!box) { box = document.createElement('div'); box.id = 'phys'; box.style.cssText = 'position:fixed;left:50%;top:150px;transform:translateX(-50%);z-index:30;width:min(340px,94vw);background:#f4f6fa;border:1px solid #8a93a5;box-shadow:0 4px 14px #0004;border-radius:4px;font-size:12px'; document.body.appendChild(box); }
   const p = physProps(); const d = MATS[matIdx][1]; const mass = (p.vol / 1000) * d / 1000; // mm3 -> cm3 -> g -> kg
