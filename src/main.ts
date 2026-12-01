@@ -106,7 +106,7 @@ function arcDofText(): { t: string; ok: boolean } | null {
 }
 function lineDofText(): string | null { if (dofVal === null) return null; return (dofVal === 0 ? 'Lines: fully constrained (0 DOF)' : `Lines: ${dofVal} DOF left (end points; circles and arcs not counted)`) + (dofRed ? ` · ${dofRed} redundant constraint${dofRed > 1 ? 's' : ''} (add nothing)` : ''); }
 function refreshDof() { refreshCircDof(); const ls = sketch.filter((e) => e.t === 'line') as L[]; const n = ++dofSeq; if (!ls.length) { if (dofVal !== null) { dofVal = null; draw(); } return; }
-  const lc = cons.filter((c) => LINE_KINDS.includes(c.k));
+  const lc = [...cons.filter((c) => LINE_KINDS.includes(c.k)), ...dimLenCons(cons)];
   (lc.length ? dofLineMarks(ls, lc) : Promise.resolve(ls.map(() => false))).then((mk) => { if (n !== dofSeq) return; const nm = new Set<L>(); ls.forEach((l, i) => { if (mk[i]) nm.add(l); }); const same = nm.size === dofFixed.size && [...nm].every((x) => dofFixed.has(x)); if (!same) { dofFixed = nm; draw(); } }, () => undefined);
   Promise.all([dofSketch(ls, lc).then((d) => d >= 0 ? d : null, () => null), redundantSketch(ls, lc)]).then(([d, rr0]) => { if (n !== dofSeq) return; const rr = d === null ? 0 : rr0; if (d !== dofVal || rr !== dofRed) { dofVal = d; dofRed = rr; draw(); } }); }
 /** Persistent Point-on-end relation (kind 'pcoin'): the Point marker follows the chosen end point of a line, re-applied after every solve. */
@@ -125,12 +125,12 @@ function applyPointRels0() {
     else if (k === 'pcoa') { const ar = tg as unknown as { a: P; b: P; m: P }; const q = nearestOnArc(pe.p, ar.a, ar.b, ar.m); if (q) pe.p = q; }
     else { const ci = tg as unknown as { c: P; r: number }; const dx = pe.p.x - ci.c.x, dy = pe.p.y - ci.c.y, d = Math.hypot(dx, dy); if (d > 1e-9) pe.p = { x: ci.c.x + dx / d * ci.r, y: ci.c.y + dy / d * ci.r }; } } }
 const PT_KINDS = ['pcoin', 'pcol', 'pcoc', 'pcoa'];
+/** Typed line lengths as solver constraints: the solve and the DOF tally both count them, so a dimensioned line cannot silently lose its length and the DOF readout stays true. */
+function dimLenCons(all: Con[]): Con[] { return dims.filter((d) => d.e.t === 'line' && (d.w as string) === 'len' && typeof d.v === 'number' && d.v > 0 && !all.some((c) => c.k === 'len' && (c.l as unknown) === d.e)).map((d) => ({ k: 'len' as const, l: d.e as unknown as L, v: d.v as number })); }
 async function solveAll(lines: L[], all: Con[]): Promise<void> { await solveAll0(lines, all); applyArcRels(); applyPointRels(); }
 async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   const lineCons = all.filter((c) => LINE_KINDS.includes(c.k));
-  // A typed line length is a fixed length for the solver too, so a constraint applied later cannot silently change a dimensioned line.
-  const dimLens = dims.filter((d) => d.e.t === 'line' && (d.w as string) === 'len' && typeof d.v === 'number' && d.v > 0 && !lineCons.some((c) => c.k === 'len' && (c.l as unknown) === d.e)).map((d) => ({ k: 'len' as const, l: d.e as unknown as L, v: d.v as number }));
-  await solveSketch(lines, [...lineCons, ...dimLens]);
+  await solveSketch(lines, [...lineCons, ...dimLenCons(lineCons)]);
   applyArcEnds();
   const ac = all.filter((c) => (c.k as string) === 'tanla');
   if (ac.length) { const arcs = sketch.filter((e) => e.t === 'arc') as unknown as { a: P; b: P; m: P }[]; solveArcs((await getW()) as never, lines, arcs, ac.map((c) => ({ k: 'tanla' as const, arc: c.l as never, l: c.m as never })) as never); }
