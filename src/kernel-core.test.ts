@@ -140,3 +140,17 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   near(V(buildBodies(R, [plate, lf([rect(0, 0, 10, 10)], [rect(0, 0, 5, 5)], 10, { off: 10, op: 'join' })])), 12000 + (10 / 3) * (100 + 25 + 50), 20, 'loft joined on the plate top adds the frustum volume');
   for (const [nm, s] of [['same offset', lf([rect(0, 0, 10, 10)], [rect(2, 2, 8, 8)], 0)], ['empty second sketch', lf([rect(0, 0, 10, 10)], [], 10)], ['open shape in the second sketch', lf([rect(0, 0, 10, 10)], [{ t: 'line', a: { x: 0, y: 0 }, b: { x: 5, y: 5 } }], 10)]] as [string, Spec][]) { let t = false; try { buildBodies(R, [s]); } catch { t = true; } if (!t) { console.error('FAIL loft rejects', nm); process.exit(1); } console.log('ok loft rejects', nm); }
 }
+// Asymmetric extrude: distance A above the sketch plane, distance B below it.
+{ const B2 = (s: Spec) => { const b = buildBodies(R, [s])[0]; return { v: R.measureVolume(b), bb: (b as any).boundingBox.bounds as number[][] }; };
+  const as = B2({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 10, dir: 'asym', depth2: 4 });
+  near(as.bb[0][2], -4, 1e-6, 'asymmetric: z min -4 (distance B below the plane)');
+  near(as.bb[1][2], 10, 1e-6, 'asymmetric: z max 10 (distance A above the plane)');
+  near(as.v, 400 * 14, 1e-6, 'asymmetric volume = area x (A + B)');
+  const z0 = B2({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 10, dir: 'asym', depth2: 0 });
+  near(z0.v, 4000, 1e-6, 'asymmetric with B = 0 equals a normal extrude'); near(z0.bb[0][2], 0, 1e-6, 'asymmetric with B = 0 starts at the plane');
+  const off = B2({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 10, dir: 'asym', depth2: 4, off: 20 });
+  near(off.bb[0][2], 16, 1e-6, 'asymmetric with offset 20: z min 16'); near(off.bb[1][2], 30, 1e-6, 'asymmetric with offset 20: z max 30');
+  let ta = false; try { buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 10, dir: 'asym', depth2: -3 }]); } catch { ta = true; }
+  if (!ta) { console.error('FAIL asymmetric with a negative distance B must be rejected'); process.exit(1); } console.log('ok asymmetric with a negative distance B is rejected');
+  near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(5, 5, 15, 15)], depth: 5, dir: 'asym', depth2: 15, op: 'cut' }])), 12000 - 10 * 10 * 5, 0.01, 'asymmetric cut: removes the 10x10x5 part inside the plate');
+}
