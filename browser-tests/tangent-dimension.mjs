@@ -43,4 +43,22 @@ ok('the file keeps version 1 with the dimension and the constraint', d.version =
 await p.evaluate((t) => window.__cad.load(t), saved); await w(1500);
 let g3 = await geom(); console.log('after reopen', JSON.stringify(g3));
 ok('after reopening the circle is still Ø8 and still tangent', near(g3.r, 4, 0.002) && near(g3.d, 4, 0.002));
+// An arc that is tangent to a line must refuse a radius its fixed ends cannot keep.
+await p.goto(url, { waitUntil: 'networkidle0' }); await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'networkidle0' }); await w(1000);
+const circleOf = (a) => { const ax = a.a.x, ay = a.a.y, bx = a.b.x, by = a.b.y, mx = a.m.x, my = a.m.y; const d = 2 * (ax * (by - my) + bx * (my - ay) + mx * (ay - by)); const ux = ((ax * ax + ay * ay) * (by - my) + (bx * bx + by * by) * (my - ay) + (mx * mx + my * my) * (ay - by)) / d; const uy = ((ax * ax + ay * ay) * (mx - bx) + (bx * bx + by * by) * (ax - mx) + (mx * mx + my * my) * (bx - ax)) / d; return { x: ux, y: uy, r: Math.hypot(ax - ux, ay - uy) }; };
+const arcGap = async () => { const e = await ents(); const arc = e.find((q) => q.t === 'arc'), line = e.find((q) => q.t === 'line'); if (!arc || !line) return null; const c = circleOf(arc); const d = Math.abs((line.b.x - line.a.x) * (line.a.y - c.y) - (line.a.x - c.x) * (line.b.y - line.a.y)) / Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y); return { r: c.r, cy: c.y, d }; };
+await p.click('#startsk'); await p.click('#ppxy'); await w(400);
+await p.click('[data-tool="line"]'); await click(0, 0); await click(40, 0); await w(300);
+await p.click('[data-tool="arc"]'); await click(0, 8); await click(20, 8); await click(10, 14); await w(300); await p.keyboard.press('Escape'); await w(400);
+let a0 = await arcGap(); console.log('arc before', JSON.stringify(a0));
+ok('the drawn arc is not tangent to the line yet', a0 && Math.abs(a0.d - a0.r) > 1);
+await p.click('[data-tool="ctanarc"]'); await w(200); await click(10, 14); await click(20, 0); await w(1800);
+let a1 = await arcGap(); console.log('arc after tangent', JSON.stringify(a1));
+ok('Arc tangent makes the arc touch the line', a1 && Math.abs(a1.d - a1.r) < 0.002);
+await p.click('[data-tool="dim"]'); await w(200); await click(10, 19.6); await w(500);
+await p.$eval('#dimin', (e) => { e.focus(); e.select(); }); await p.keyboard.type('12'); await w(150); await p.keyboard.press('Enter'); await w(2000);
+let a2 = await arcGap(); console.log('arc after R12', JSON.stringify(a2));
+ok('a radius that would break the tangency is refused with a message', /Dimension refused/.test(await txt('msg')) && /break the tangency/.test(await txt('msg')));
+ok('the arc keeps its radius and its tangency', a2 && Math.abs(a2.r - a1.r) < 0.002 && Math.abs(a2.d - a2.r) < 0.002);
+await p.screenshot({ path: '/downloads/arc-tangent-refused.png' });
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
