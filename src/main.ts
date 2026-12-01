@@ -1462,7 +1462,12 @@ function openBox() {
     + '<label>Length X (mm)<input id="boxl" type="number" value="40" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
     + '<label>Width Y (mm)<input id="boxw" type="number" value="30" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
     + '<label>Height Z (mm)<input id="boxh" type="number" value="20" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
-    + '<div style="color:#44586d;font-size:12px;line-height:1.4">The box sits on the XY plane with one corner at the origin. It is a rectangle profile extruded up, so you can open it later with Edit Feature like any extrusion.</div>'
+    + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">'
+    + '<label>Base X (mm)<input id="boxx" type="number" value="0" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '<label>Base Y (mm)<input id="boxy" type="number" value="0" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '<label>Base Z (mm)<input id="boxz" type="number" value="0" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '</div>'
+    + '<div style="color:#44586d;font-size:12px;line-height:1.4">The box starts at the base corner you type and rises along +Z. It is a rectangle profile extruded up, so you can open it later with Edit Feature like any extrusion.</div>'
     + '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="boxok" style="font-weight:600;padding:5px 16px">OK</button><button id="boxcancel" style="padding:5px 12px">Cancel</button></div>';
   document.body.append(d); boxDlg = d;
   const ok = document.getElementById('boxok') as HTMLButtonElement | null;
@@ -1476,11 +1481,16 @@ async function commitBox() {
   const W = parseFloat(($('boxw') as HTMLInputElement).value);
   const H = parseFloat(($('boxh') as HTMLInputElement).value);
   if (!Number.isFinite(L) || !(L > 0) || !Number.isFinite(W) || !(W > 0) || !Number.isFinite(H) || !(H > 0)) { msg('Box: length, width and height must all be greater than 0.'); return; }
+  const BX = parseFloat(($('boxx') as HTMLInputElement).value);
+  const BY = parseFloat(($('boxy') as HTMLInputElement).value);
+  const BZ = parseFloat(($('boxz') as HTMLInputElement).value);
+  if (!Number.isFinite(BX) || !Number.isFinite(BY) || !Number.isFinite(BZ)) { msg('Box: the base corner needs a number in X, Y and Z.'); return; }
   if (L > 100000 || W > 100000 || H > 100000) { msg('Box: the limit is 100000 mm on each side.'); return; }
+  if (Math.abs(BX) > 100000 || Math.abs(BY) > 100000 || Math.abs(BZ) > 100000) { msg('Box: the base corner must be within 100000 mm of the origin.'); return; }
   if (pending) { msg('A finished sketch is waiting for a feature. Use or cancel it before adding a Box.'); return; }
   closeBox();
-  pending = [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: L, y: W } }];
-  pendingSrc = null; curPlane = 'XY'; curOrient = { r: 0, f: false }; curOff = 0;
+  pending = [{ t: 'rect', a: { x: BX, y: BY }, b: { x: BX + L, y: BY + W } }];
+  pendingSrc = null; curPlane = 'XY'; curOrient = { r: 0, f: false }; curOff = BZ;
   const tpr = document.getElementById('tpr') as HTMLInputElement | null; if (tpr) tpr.checked = false;
   dlgKind = 'extrude'; dlgDir = 'normal'; dlgOp = 'new';
   ($('depth') as HTMLInputElement).value = String(H);
