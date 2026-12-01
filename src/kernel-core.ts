@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high' };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -142,6 +142,26 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       const out: Replicad.Shape3D[] = []; let changed = false;
       for (const b of bodies) { if (!touches(b, cyl)) { out.push(b); continue; } const r = b.cut(cyl); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
+      bodies = out; return;
+    }
+    if (f.kind === 'combine') {
+      if (bodies.length < 2) throw new Error(`Feature ${i + 1}: Combine needs at least two separate solids. Create a second New Solid first.`);
+      const nb = bodies.length, ti = f.tgt ?? 1, wi = f.tool ?? 2;
+      if (!Number.isInteger(ti) || !Number.isInteger(wi) || ti < 1 || wi < 1 || ti > nb || wi > nb) throw new Error(`Combine: the body numbers must be whole numbers from 1 to ${nb}.`);
+      if (ti === wi) throw new Error('Combine: the target body and the tool body must be different bodies.');
+      const cop = f.op ?? 'join';
+      if (cop !== 'join' && cop !== 'cut' && cop !== 'intersect') throw new Error('Combine: the operation must be Join, Subtract or Intersect.');
+      const t = bodies[ti - 1], w = bodies[wi - 1];
+      if (cop === 'join' && !touches(t, w)) throw new Error('Combine: Join: the two bodies must touch or overlap.');
+      let res: Replicad.Shape3D;
+      try { res = cop === 'join' ? t.fuse(w) : cop === 'cut' ? t.cut(w) : t.intersect(w); }
+      catch { throw new Error('Combine: the geometry kernel could not combine these two bodies.'); }
+      if (!isValidSolid(res)) throw new Error('Combine: the kernel produced an invalid solid.');
+      const vt = vol(R, t);
+      if (cop === 'cut' && !(vol(R, res) < vt - 1e-6)) throw new Error('Combine: Subtract: the tool body does not overlap the target body, so nothing was removed.');
+      if (cop === 'intersect' && !(vol(R, res) > 1e-6)) throw new Error('Combine: Intersect: the two bodies do not overlap, so the result is empty.');
+      const out: Replicad.Shape3D[] = [];
+      bodies.forEach((b, k) => { if (k === wi - 1) return; out.push(k === ti - 1 ? res : b); });
       bodies = out; return;
     }
     if (f.kind === 'split') {
