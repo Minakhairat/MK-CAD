@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -68,6 +68,23 @@ export function sweepSolid(R: R, sketch: Entity[], path: { u: number; w: number 
   return (R as any).genericSweep(prof, spine, { transitionMode: 'round' }) as Replicad.Shape3D;
 }
 
+/** Closed profile of one sketch entity, in sketch coordinates (x, y). */
+function profileSketch(R: R, e: Entity): any {
+  if (e.t === 'circle') return R.drawCircle(e.r).translate(e.c.x, e.c.y);
+  if (e.t === 'rect') return R.draw([e.a.x, e.a.y]).lineTo([e.b.x, e.a.y]).lineTo([e.b.x, e.b.y]).lineTo([e.a.x, e.b.y]).close();
+  if (e.t === 'poly' && e.segs?.length) { let q: any = R.draw([e.segs[0].a.x, e.segs[0].a.y]); for (const g of e.segs) q = g.m ? q.threePointsArcTo([g.b.x, g.b.y], [g.m.x, g.m.y]) : q.lineTo([g.b.x, g.b.y]); return q.close(); }
+  const pts = outline(e); let q: any = R.draw([pts[0].x, pts[0].y]); for (let i = 1; i < pts.length; i++) q = q.lineTo([pts[i].x, pts[i].y]); return q.close();
+}
+
+/** Loft between the first closed outline of two sketches drawn in the same sketch axes: section 1 at the sketch plane, section 2 at dz along the sketch normal. */
+export function loftSolid(R: R, a: Entity[], b: Entity[], dz: number): Replicad.Shape3D {
+  const ea = a.filter(valid)[0], eb = b.filter(valid)[0];
+  if (!ea || !eb) throw new Error('Loft needs a closed shape in both sketches.');
+  if (!Number.isFinite(dz) || Math.abs(dz) < 1e-9) throw new Error('Loft: the two sections must be on planes at different offsets.');
+  const sa = profileSketch(R, ea).sketchOnPlane('XY', 0), sb = profileSketch(R, eb).sketchOnPlane('XY', dz);
+  return sa.loftWith(sb, { ruled: false }) as Replicad.Shape3D;
+}
+
 /** Move a solid built in sketch space (x,y in the plane, z along the extrusion) onto its sketch plane. XY: unchanged. XZ: sketch x to X, sketch y to Z, extrusion to -Y. YZ: sketch x to Y, sketch y to Z, extrusion to +X (a cyclic permutation: 120 degrees about (1,1,1)). */
 /** Sketch axis orientation: turn the sketch x axis by r*90 degrees about the plane normal, and f flips the plane normal (a half turn about the sketch x axis). Proper rotations only. Applied in sketch space, before the plane mapping. */
 export function orientSolid(s: Replicad.Shape3D, o?: Orient): Replicad.Shape3D { let t: any = s; if (o?.r) t = t.rotate(90 * o.r, [0, 0, 0], [0, 0, 1]); if (o?.f) t = t.rotate(180, [0, 0, 0], [1, 0, 0]); return t; }
@@ -102,8 +119,8 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       return;
     }
     if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
-    if (f.kind !== 'extrude' && f.kind !== 'sweep') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
-    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
+    if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
+    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
     if (op === 'join') {
