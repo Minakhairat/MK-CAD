@@ -3,11 +3,11 @@ import type * as Replicad from 'replicad';
 import { Entity, outline, inside, splineBeziers } from './geometry';
 
 export type Op = 'new' | 'join' | 'cut' | 'intersect';
-export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
+export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -233,7 +233,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
     if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
     if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
     if (f.dir === 'asym' && !((f.depth2 ?? 0) >= 0)) throw new Error('Asymmetric: distance B must be 0 or more.');
-    if (f.thru && !(f.kind === 'extrude' && (f.op ?? 'new') === 'cut' && f.dir !== 'asym')) throw new Error('Through All works only with Extrude + Cut, and not with Asymmetric.');
+    if (f.thru && !(f.kind === 'extrude' && (f.op ?? 'new') === 'cut' && f.dir !== 'asym' && f.dir !== 'to')) throw new Error('Through All works only with Extrude + Cut, and not with Asymmetric or To.');
     const taper = f.kind === 'extrude' && f.taper ? f.taper : 0;
     if (taper) {
       if (!isFinite(taper)) throw new Error('Taper: the angle must be a number.');
@@ -242,7 +242,16 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       if (f.dir === 'sym' || f.dir === 'asym') throw new Error('Taper is not available with Symmetric or Asymmetric yet: use the normal direction or Flip.');
       if (f.thru) throw new Error('Taper is not available with Through All.');
     }
-    let fdepth = f.depth; if (f.thru) { if (!bodies.length) throw new Error(`Feature ${i + 1}: Cut needs an existing solid. Create a New Solid first.`); const M = Math.max(...bodies.flatMap((b) => bb(b).flat().map(Math.abs))); fdepth = 2 * (Math.sqrt(3) * M + Math.abs(f.off ?? 0) + 1); }
+    let fdepth = f.depth;
+    if (f.dir === 'to') {
+      if (f.kind !== 'extrude') throw new Error('To works only with Extrude.');
+      if (typeof f.to !== 'number' || !isFinite(f.to)) throw new Error('To: the plane position must be a number in mm.');
+      const td = f.to - (f.off ?? 0);
+      if (!(td > 0)) throw new Error('To: the plane must be above the sketch plane, so the value has to be larger than the sketch offset.');
+      if (Math.abs(td) > 100000) throw new Error('To: that plane is too far from the sketch (limit 100000 mm).');
+      fdepth = td;
+    }
+    if (f.thru) { if (!bodies.length) throw new Error(`Feature ${i + 1}: Cut needs an existing solid. Create a New Solid first.`); const M = Math.max(...bodies.flatMap((b) => bb(b).flat().map(Math.abs))); fdepth = 2 * (Math.sqrt(3) * M + Math.abs(f.off ?? 0) + 1); }
     const [z0, h] = span(fdepth, f.dir, f.depth2 ?? 0); const built = f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : taper ? extrudeTapered(R, f.sketch, h, z0, f.dir === 'flip', taper) : extrudeSolid(R, f.sketch, h, z0); const s = toPlane(orientSolid(offZ(built, f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
