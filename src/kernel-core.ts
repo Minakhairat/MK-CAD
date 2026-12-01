@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high' };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -131,7 +131,7 @@ const vol = (R: R, s: Replicad.Shape3D) => R.measureVolume(s);
 
 /** Apply features in order. Returns the resulting solid bodies. */
 export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
-  measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
+  measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); mkPlane = (n, o) => (R as any).makePlane(n, o); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
   let bodies: Replicad.Shape3D[] = [];
   feats.forEach((f, i) => {
     if (f.kind === 'hole') {
@@ -143,6 +143,11 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       for (const b of bodies) { if (!touches(b, cyl)) { out.push(b); continue; } const r = b.cut(cyl); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
       bodies = out; return;
+    }
+    if (f.kind === 'split') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Split needs an existing solid.`);
+      bodies = bodies.map((b) => splitBody(b, f.plane ?? 'XY', f.off ?? 0, f.side ?? 'low'));
+      return;
     }
     if (f.kind === 'fillet' || f.kind === 'chamfer' || f.kind === 'shell' || f.kind === 'draft') {
       const nm = f.kind === 'fillet' ? 'Fillet' : f.kind === 'chamfer' ? 'Chamfer' : f.kind === 'shell' ? 'Shell' : 'Draft';
@@ -189,6 +194,7 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
 
 let measure: (s: Replicad.Shape3D) => number = () => 0;
 let planeAt: (z: number) => unknown = () => null;
+let mkPlane: (name: string, off: number) => unknown = () => null;
 let isValidSolid: (s: Replicad.Shape3D) => boolean = () => true;
 const T = 1e-6;
 /** Fillet / chamfer / shell one body. Edge sets: all edges, vertical (Z) edges, or the edges on the top or bottom face plane. */
@@ -206,6 +212,26 @@ function modify(b: Replicad.Shape3D, f: Spec, nm: string): Replicad.Shape3D {
   if (!(Math.abs(measure(out) - v0) > 1e-6)) throw new Error(`${nm} had no effect on this shape (the geometry kernel could not apply it here). Try different edges or size.`);
   return out;
 }
+/** Split a body with a work plane and keep one side: 'low' is the part on the smaller side of the axis (below an XY plane, before an YZ or XZ plane), 'high' the other one. */
+function splitBody(b: Replicad.Shape3D, plane: Plane, off: number, side: 'low' | 'high'): Replicad.Shape3D {
+  if (!isFinite(off) || Math.abs(off) > 10000) throw new Error('Split: the plane offset must be a number between -10000 and 10000 mm.');
+  const v0 = measure(b);
+  let r: any;
+  try { r = (b as any).split(mkPlane(plane, off)); }
+  catch { throw new Error('Split: the geometry kernel could not split this solid with that plane.'); }
+  const ax = plane === 'XY' ? 2 : plane === 'YZ' ? 0 : 1;
+  const parts = [r?.positive, r?.negative].filter((x: any) => x && typeof x.boundingBox === 'object');
+  if (parts.length < 2) throw new Error('Split: the plane does not cut through this solid, so nothing was split. Move the offset inside the part.');
+  const sgn = plane === 'XZ' ? -1 : 1; // the XZ plane's normal is -Y, like the sketch planes
+  const key = (s: any) => sgn * (s.boundingBox.bounds as number[][])[1][ax];
+  parts.sort((a: any, c: any) => key(a) - key(c));
+  const out = (side === 'high' ? parts[1] : parts[0]) as Replicad.Shape3D;
+  if (!(measure(out) > 1e-6)) throw new Error('Split: the kept side would be empty.');
+  if (!(Math.abs(measure(out) - v0) > 1e-6)) throw new Error('Split: the plane does not cut through this solid, so nothing was split. Move the offset inside the part.');
+  if (!isValidSolid(out)) throw new Error('Split produced a geometry the kernel reports as invalid (OpenCascade BRepCheck), so it was rejected.');
+  return out;
+}
+
 /** Draft: every flat side face (a planar face whose normal is horizontal) tilts by the angle, measured from the bottom face of the body, which stays as it is. A positive angle tilts the walls inward toward the top, a negative one outward. Curved side faces are left alone. */
 function draftBody(b: Replicad.Shape3D, f: Spec): Replicad.Shape3D {
   const ang = f.depth;
