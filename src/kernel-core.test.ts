@@ -92,7 +92,19 @@ console.log('threaded hole', vThread.toFixed(3), 'plain', vPlain.toFixed(3));
 if (!(vThread < vPlain - 0.2 && vThread > vPlain - 400)) { console.error('FAIL a threaded hole must remove the hole plus a thread, got', vThread, 'against a plain hole', vPlain); process.exit(1); }
 console.log('ok threaded hole removes the hole plus the thread');
 { let hit = false; try { buildBodies(R, [plate, TH(8, 10, 0.1)]); } catch (e) { hit = /pitch must be 0.2/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole with a tiny pitch must be rejected'); process.exit(1); } console.log('ok threaded hole rejects a pitch under 0.2 mm'); }
-{ let hit = false; try { buildBodies(R, [plate, TH(8, 0, 1.25)]); } catch (e) { hit = /through-all/.test((e as Error).message); } if (!hit) { console.error('FAIL a threaded hole through-all must be rejected'); process.exit(1); } console.log('ok threaded hole rejects through-all'); }
+{ // depth 0 on a threaded hole is through all: it resolves to the part thickness on every rebuild.
+  const vAll = V(buildBodies(R, [plate, TH(8, 0, 1.25)]));
+  near(vAll, vThread, 0.001, 'threaded hole with depth 0 (through all) matches the same hole typed at the plate thickness');
+  const t20 = { kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 20 } as Spec;
+  const thick = V(buildBodies(R, [t20, TH(8, 0, 1.25)]));
+  const typed = V(buildBodies(R, [t20, TH(8, 20, 1.25)]));
+  console.log('through all on a 20 mm plate', thick.toFixed(3), 'typed 20', typed.toFixed(3));
+  const rem10 = 12000 - vAll, rem20 = 24000 - thick;
+  console.log('removed by the through-all thread: 10 mm plate', rem10.toFixed(3), '20 mm plate', rem20.toFixed(3));
+  if (!(rem20 > rem10 + 400)) { console.error('FAIL a through-all thread must follow a thicker plate, removed', rem20, 'against', rem10); process.exit(1); }
+  near(thick, typed, 0.001, 'through all follows the plate to 20 mm and matches typing 20');
+  console.log('ok threaded hole through all follows the plate thickness');
+}
 // A Hole feature can drill a pattern of copies of the same hole
 const HP = (extra: Partial<Spec>) => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 10, y: 15 }, r: 2.5 }], depth: 0, ...extra }) as Spec;
 near(V(buildBodies(R, [plate, HP({ pcn: 3, pcn2: 1, psp: 10, psp2: 0 })])), 12000 - 3 * Math.PI * 6.25 * 10, 0.01, 'a 3 x 1 hole pattern at 10 mm drills three holes');
