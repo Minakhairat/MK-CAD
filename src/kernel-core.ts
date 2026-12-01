@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -49,6 +49,19 @@ export function revolveSolid(R: R, sketch: Entity[]): Replicad.Shape3D {
   else if (e.t === 'poly' && e.segs?.length) { let d: any = R.draw([e.segs[0].a.x, e.segs[0].a.y]); for (const g of e.segs) d = g.m ? d.threePointsArcTo([g.b.x, g.b.y], [g.m.x, g.m.y]) : d.lineTo([g.b.x, g.b.y]); sk = d.close(); }
   else { const pts = outline(e); let d: any = R.draw([pts[0].x, pts[0].y]); for (let i = 1; i < pts.length; i++) d = d.lineTo([pts[i].x, pts[i].y]); sk = d.close(); }
   return sk.sketchOnPlane('XZ').revolve([0, 0, 1]) as Replicad.Shape3D;
+}
+
+/** Coil: the first circle of the sketch is the wire cross-section. Its centre x is the helix radius, its centre y the start height; the axis is the sketch y axis (as in Revolve). The wire circle is placed perpendicular to the helix tangent at the start and swept along a helix of the given pitch and height. */
+export function coilSolid(R: R, sketch: Entity[], pitch: number, height: number): Replicad.Shape3D {
+  const e = sketch.filter(valid)[0]; if (!e || e.t !== 'circle') throw new Error('Coil: draw a circle first. Its radius is the wire radius, its centre x the coil radius and its centre y the start height.');
+  if (!(pitch > 0) || !(height > 0) || !Number.isFinite(pitch) || !Number.isFinite(height)) throw new Error('Coil: pitch and height must be greater than 0.');
+  if (height / pitch > 200) throw new Error('Coil: more than 200 turns is not supported.');
+  if (!(e.c.x > e.r + 1e-9)) throw new Error('Coil: the circle must lie fully to the right of the vertical axis (centre x greater than its radius).');
+  if (!(pitch > 2 * e.r + 1e-9)) throw new Error('Coil: the pitch must be larger than the wire diameter, otherwise the turns overlap.');
+  const t = Math.atan2(pitch, 2 * Math.PI * e.c.x);
+  const helix = (R as any).makeHelix(pitch, height, e.c.x, [0, 0, e.c.y], [0, 0, 1]);
+  const prof = (R as any).assembleWire([(R as any).makeCircle(e.r, [e.c.x, 0, e.c.y], [0, Math.cos(t), Math.sin(t)])]);
+  return (R as any).genericSweep(prof, helix, {}) as Replicad.Shape3D;
 }
 
 /** Sweep the first closed outline (sketch plane XY, profile placed where it was drawn) along a polyline path in the vertical plane through the sketch origin: path point (u, w) = (sketch X, along the sketch normal), starting at the origin. The first segment must run along +w so the profile is perpendicular to the path. */
@@ -118,6 +131,7 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       bodies = bodies.map((b) => modify(b, f, nm));
       return;
     }
+    if (f.kind === 'coil') { if ((f.op ?? 'new') !== 'new') throw new Error('Coil together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(coilSolid(R, f.sketch, f.pitch ?? 0, f.depth), f.off), f.orient), f.plane)); return; }
     if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
     if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
     if (f.dir === 'asym' && !((f.depth2 ?? 0) >= 0)) throw new Error('Asymmetric: distance B must be 0 or more.');
