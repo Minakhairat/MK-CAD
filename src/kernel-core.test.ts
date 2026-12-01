@@ -126,6 +126,26 @@ let tH = false; try { buildBodies(R, [plate, H(100, 5, 0)]); } catch { tH = true
 near(V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0 }])), Math.PI * 75 * 20, 0.001, 'revolve tube (exact)');
 near(V(buildBodies(R, [{ kind: 'revolve', sketch: [{ t: 'circle', c: { x: 10, y: 0 }, r: 3 }], depth: 0 }])), 2 * Math.PI ** 2 * 10 * 9, 0.001, 'revolve torus (exact)');
 { let th = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(-2, 0, 4, 5)], depth: 0 }]); } catch { th = true; } if (!th) { console.error('FAIL revolve across the axis should be rejected'); process.exit(1); } console.log('ok revolve across the axis is rejected'); }
+// Revolve about a picked axis line: a rect 5..10 x 0..20 turned about the vertical line through x=2 is a tube of radii 3..8.
+{ const axisLine: Entity = { t: 'line', a: { x: 2, y: -5 }, b: { x: 2, y: 30 } };
+  const bs = buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20), axisLine], depth: 0, rax: 1 }]);
+  near(V(bs), Math.PI * 55 * 20, 0.001, 'revolve about a picked vertical line at x=2 (exact)');
+  const bb2 = (bs[0] as any).boundingBox.bounds as number[][];
+  console.log('picked-axis bbox', JSON.stringify(bb2));
+  near(bb2[0][0], -6, 0.01, 'the picked-axis tube starts at x=-6 (axis x=2, outer radius 8)');
+  near(bb2[1][0], 10, 0.01, 'the picked-axis tube ends at x=10');
+  near(bb2[0][2], 0, 0.01, 'the picked-axis tube starts at z=0');
+  near(bb2[1][2], 20, 0.01, 'the picked-axis tube ends at z=20');
+  // A slanted axis: the same rect about the 45 degree line through the origin.
+  const slant: Entity = { t: 'line', a: { x: 0, y: 0 }, b: { x: 10, y: 10 } };
+  const vs = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20), slant], depth: 0, rax: 1 }]));
+  console.log('slanted picked axis volume', vs.toFixed(3));
+  if (!(vs > 1000)) { console.error('FAIL a slanted picked axis must still build a solid, got', vs); process.exit(1); }
+  console.log('ok revolve about a slanted picked axis builds a solid');
+  let bad2 = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(-5, 0, 5, 20), axisLine], depth: 0, rax: 1 }]); } catch (e) { bad2 = /crosses the picked axis/.test((e as Error).message); }
+  if (!bad2) { console.error('FAIL a shape crossing the picked axis must be rejected'); process.exit(1); }
+  console.log('ok a shape crossing the picked axis is rejected');
+}
 // Revolve angle: a partial revolve is the same shape scaled by the fraction of the turn.
 { const full = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0 }]));
   const q = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, rang: 90 }]));
