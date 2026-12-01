@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -238,6 +238,41 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
       if (!joined) throw new Error('Rib: the wall must touch the part. Move the line so the wall reaches a solid.');
       bodies = [...rest, acc]; return;
+    }
+    if (f.kind === 'thread') {
+      const c = f.sketch.find((e) => e.t === 'circle') as unknown as { c: { x: number; y: number }; r: number } | undefined;
+      if (!c || !c.c) throw new Error('Thread: the finished sketch needs one circle. Its diameter is the thread diameter.');
+      const r = c.r, len = f.depth, pitch = f.pitch ?? 0;
+      if (!(r > 0)) throw new Error('Thread: the circle radius must be greater than 0.');
+      if (!(len > 0) || !isFinite(len)) throw new Error('Thread: the length must be greater than 0.');
+      if (!(pitch >= 0.2) || !isFinite(pitch)) throw new Error('Thread: the pitch must be 0.2 mm or more.');
+      if (pitch > len / 2) throw new Error('Thread: the pitch must be at most half the length, so at least two turns fit.');
+      if (len > 500) throw new Error('Thread: the length must be 500 mm or less.');
+      const op = f.op ?? 'new';
+      if (op === 'intersect') throw new Error('Thread: use New Solid, Join or Cut.');
+      if (op === 'cut' && !bodies.length) throw new Error('Thread: Cut needs an existing solid to cut into.');
+      const td = Math.min(pitch * 0.55, r * 0.35), halfW = pitch * 0.32;
+      const helix = (R as any).makeHelix(pitch, len, r);
+      const prof = (R as any).draw([r - td * 0.5, -halfW]).lineTo([r + td, 0]).lineTo([r - td * 0.5, halfW]).close();
+      const w = prof.sketchOnPlane('XZ', 0).face().outerWire();
+      const rawSweep = (R as any).genericSweep(w, helix, { transitionMode: 'right' }) as Replicad.Shape3D;
+      const cyl = (R as any).makeCylinder(r, len) as Replicad.Shape3D;
+      // the profile is swept past both ends of the helix; clip it back to the shaft length
+      const sweep = rawSweep.intersect((R as any).makeCylinder(r + td + 2, len) as Replicad.Shape3D);
+      const place = (sh: Replicad.Shape3D) => toPlane(orientSolid(offZ((sh as any).translate(c.c.x, c.c.y, 0) as Replicad.Shape3D, f.off), f.orient), f.plane);
+      if (op === 'cut') {
+        const threadedHole = cyl.cut(sweep);
+        bodies = bodies.map((b) => b.cut(place(threadedHole)));
+        return;
+      }
+      const placed = place(cyl.fuse(sweep));
+      if (op === 'join' && bodies.length) {
+        let acc = placed; const rest: Replicad.Shape3D[] = []; let joined = 0;
+        for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
+        if (!joined) throw new Error('Thread: Join needs the threaded shaft to touch the part.');
+        bodies = [...rest, acc]; return;
+      }
+      bodies.push(placed); return;
     }
     if (f.kind === 'direct') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Direct needs an existing solid.`);
