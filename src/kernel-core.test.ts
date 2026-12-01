@@ -30,6 +30,22 @@ const top = fv('chamfer', 1, 'top'); near(top, 12000 - (2 * (40 + 30) * 0.5), 1.
 const sh = fv('shell', 2, 'top'); console.log('shell vol', sh.toFixed(3));
 if (!(Math.abs(sh - (12000 - 36 * 26 * 8)) < 0.01 || Math.abs(sh - (44 * 34 * 12 - 40 * 30 * 10)) < 1)) { console.error('FAIL shell volume', sh); process.exit(1); }
 let tOver = false; try { fv('fillet', 50, 'all'); } catch { tOver = true; } if (!tOver) { console.error('FAIL oversized fillet should throw'); process.exit(1); } console.log('ok oversized fillet rejected');
+// Draft: every flat side face tilts by the angle, the bottom face stays (neutral plane). Compared with the exact frustum formula.
+const draftV = (deg: number, extra: Spec[] = [plate]) => V(buildBodies(R, [...extra, { kind: 'draft', sketch: [], depth: deg }]));
+const tanA = (d: number) => Math.tan(d * Math.PI / 180);
+const frustumV = (a: number, b: number, h: number, t: number) => { const A1 = a * b, A2 = (a - 2 * h * t) * (b - 2 * h * t); return (h / 3) * (A1 + A2 + Math.sqrt(A1 * A2)); };
+const d5 = draftV(5); near(d5, frustumV(40, 30, 10, tanA(5)), 0.5, 'draft 5 deg on the 40x30x10 plate matches the frustum formula');
+console.log('   (frustum ' + frustumV(40, 30, 10, tanA(5)).toFixed(4) + ', kernel ' + d5.toFixed(4) + ')');
+near(draftV(-5), frustumV(40, 30, 10, -tanA(5)), 0.5, 'draft -5 deg leans the walls outward (frustum formula)');
+near(draftV(5, [plate, hole]), frustumV(40, 30, 10, tanA(5)) - Math.PI * 25 * 10, 0.5, 'draft leaves a cylindrical hole cylindrical');
+near(draftV(5, [{ ...plate, off: 5 }]), frustumV(40, 30, 10, tanA(5)), 0.5, 'draft on a body lifted off the sketch plane (bottom face at z=5)');
+const jv = V(buildBodies(R, [plate, join])); const dj = draftV(3, [plate, join]);
+if (!(dj < jv - 1 && dj > jv * 0.9)) { console.error('FAIL draft on a joined body', dj, jv); process.exit(1); } console.log('ok draft applies to a joined body', dj.toFixed(3), 'from', jv.toFixed(3));
+let tD0 = false; try { draftV(0); } catch (e) { tD0 = /at least 0.01/.test((e as Error).message); } if (!tD0) { console.error('FAIL draft 0 deg should be rejected'); process.exit(1); } console.log('ok draft 0 deg rejected');
+let tD60 = false; try { draftV(60); } catch (e) { tD60 = /between -50 and 50/.test((e as Error).message); } if (!tD60) { console.error('FAIL draft 60 deg should be rejected'); process.exit(1); } console.log('ok draft 60 deg rejected');
+let tDc = false; try { buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], depth: 10 }, { kind: 'draft', sketch: [], depth: 5 }]); } catch (e) { tDc = /no flat side faces/.test((e as Error).message); } if (!tDc) { console.error('FAIL draft with only curved side faces should be rejected'); process.exit(1); } console.log('ok draft on a cylinder is refused, not silently ignored');
+let tDn = false; try { buildBodies(R, [{ kind: 'draft', sketch: [], depth: 5 }]); } catch (e) { tDn = /needs an existing solid/.test((e as Error).message); } if (!tDn) { console.error('FAIL draft without a body'); process.exit(1); } console.log('ok draft without a body rejected');
+near(draftV(5), frustumV(40, 30, 10, tanA(5)), 0.5, 'draft still works after the rejected drafts in this process');
 let tNo = false; try { buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }, { kind: 'chamfer', sketch: [], depth: 1, edges: 'top' }, { kind: 'shell', sketch: [], depth: 1.5, edges: 'top' }]); } catch (e) { tNo = /no effect/.test((e as Error).message); }
 console.log(tNo ? 'ok shell that the kernel cannot apply is reported, not silent' : 'NOTE shell after fillet+chamfer applied');
 // True arcs: half disc from a line + 3-point arc. A sampled arc would be ~0.1 mm3 off; exact arcs match pi*r^2/2*h.
