@@ -191,6 +191,40 @@ function dimApply(e: Entity, w: Dim['w'], v: number) {
   }
 }
 const dimText = (d: Dim) => { const v = dimValue(d.e, d.w); return (d.w === 'dia' ? '\u00D8' : d.w === 'rad' ? 'R' : '') + (+v.toFixed(3)) + (d.x ? ' = ' + d.x : ''); };
+// ---------- Inventor-style typed dimensions: draw a shape, then type the number ----------
+let dimChain: Array<{ e: Entity; w: Dim['w'] }> = [];
+const dimName = (w: Dim['w']) => (w === 'len' ? 'Length' : w === 'dia' ? 'Diameter' : w === 'rad' ? 'Radius' : w === 'w' ? 'Width' : 'Height');
+const primaryDims = (e: Entity): Dim['w'][] => (e.t === 'line' ? ['len'] : e.t === 'circle' ? ['dia'] : e.t === 'arc' ? ['rad'] : e.t === 'rect' ? ['w', 'h'] : []);
+const dimAnchor = (e: Entity, w: Dim['w']): P => {
+  if (e.t === 'line') return { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
+  if (e.t === 'circle') return { x: e.c.x + e.r, y: e.c.y };
+  if (e.t === 'arc') return { x: e.m.x, y: e.m.y };
+  if (e.t === 'rect') return w === 'w' ? { x: (e.a.x + e.b.x) / 2, y: Math.max(e.a.y, e.b.y) } : { x: Math.max(e.a.x, e.b.x), y: (e.a.y + e.b.y) / 2 };
+  return { x: 0, y: 0 };
+};
+/** Open the value box on one dimension. seed keeps what the user has already typed. */
+function openDimBox(e: Entity, w: Dim['w'], pos: P, seed?: string) {
+  dimTarget = { e, w, pos }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
+  box.style.display = 'flex';
+  box.style.left = Math.max(4, Math.min(s.x / devicePixelRatio + 10, gr.width - 180)) + 'px';
+  box.style.top = Math.max(4, Math.min(s.y / devicePixelRatio - 26, gr.height - 44)) + 'px';
+  const inp = $<HTMLInputElement>('dimin'); inp.value = seed ?? String(+dimValue(e, w).toFixed(3));
+  setTimeout(() => { inp.focus(); if (seed === undefined) inp.select(); else inp.setSelectionRange(seed.length, seed.length); }, 0);
+}
+/** After a shape is drawn, offer its dimension so the number can be typed straight away. */
+function dimAfterDraw(e: Entity) {
+  if (mode !== 'sketch') return;
+  const ws = primaryDims(e); if (!ws.length) return;
+  dimChain = ws.slice(1).map((w) => ({ e, w }));
+  openDimBox(e, ws[0], dimAnchor(e, ws[0]));
+  msg(`${dimName(ws[0])} (mm): type the value and press Enter, or Escape to keep ${+dimValue(e, ws[0]).toFixed(3)} mm.`);
+}
+/** The dimension label under a canvas point (device pixels), if any. */
+const dimLabelHit = (px: number, py: number): Dim | null => {
+  const dpr = devicePixelRatio; ctx.font = `${12 * dpr}px sans-serif`;
+  for (let i = dims.length - 1; i >= 0; i--) { const d = dims[i]; if (!sketch.includes(d.e)) continue; const s = toScreen(d.pos); const w = ctx.measureText(dimText(d)).width + 8 * dpr; if (px >= s.x && px <= s.x + w && py >= s.y - 9 * dpr && py <= s.y + 9 * dpr) return d; }
+  return null;
+};
 let refImg: { img: HTMLImageElement; w: number; h: number; name: string } | null = null; // session-only reference image (not saved in the file)
 function draw() {
   refreshPats();
@@ -241,7 +275,8 @@ function snapTarget(w: P): P | null { const lim = (10 * devicePixelRatio) / cam.
 let pan: { x: number; y: number } | null = null;
 sk.addEventListener('pointerdown', (e) => {
   if (e.button === 2) return; // right click opens the Inventor-style OK / Cancel menu
-  if (drag && (tool === 'rect' || tool === 'circle')) { sk.setPointerCapture(e.pointerId); drag.cur = pt(e); const c = current(); if (c) sketch.push(c); drag = null; draw(); props(); return; } // second click commits (lesson: click, move, click)
+  if ((tool === 'select' || tool === 'none') && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const r0 = sk.getBoundingClientRect(); const d0 = dimLabelHit((e.clientX - r0.left) * devicePixelRatio, (e.clientY - r0.top) * devicePixelRatio); if (d0) { openDimBox(d0.e, d0.w, d0.pos); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; } }
+  if (drag && (tool === 'rect' || tool === 'circle')) { sk.setPointerCapture(e.pointerId); drag.cur = pt(e); const c = current(); if (c) { sketch.push(c); drag = null; draw(); props(); dimAfterDraw(c); return; } drag = null; draw(); props(); return; } // second click commits (lesson: click, move, click)
   if (e.button === 1 || e.shiftKey) { pan = { x: e.clientX, y: e.clientY }; return; }
   sk.setPointerCapture(e.pointerId); const p = pt(e); const pr = ptRaw(e);
   if (tool === 'select') { winA = null; winB = null; const had = pickEnt(pr, e.ctrlKey || e.metaKey); if (!had) { winA = pr; winB = pr; winPx = { x: e.clientX, y: e.clientY }; } return; }
@@ -408,12 +443,12 @@ sk.addEventListener('pointerdown', (e) => {
   }
   if (tool === 'point') { sketch.push({ t: 'point', p: { x: p.x, y: p.y } } as unknown as Entity); ck(); props(); draw(); msg(`Point at X ${p.x} Y ${p.y} mm. It is a marker only and is not part of the profile.`); return; }
   if (tool === 'line' || tool === 'cline') {
-    if (!segPts.length) segPts = [p]; else if (Math.hypot(p.x - segPts[0].x, p.y - segPts[0].y) > 1e-9) { sketch.push(tool === 'cline' ? { t: 'line', a: segPts[0], b: p, cn: true } : { t: 'line', a: segPts[0], b: p }); segPts = [p]; props(); }
+    if (!segPts.length) segPts = [p]; else if (Math.hypot(p.x - segPts[0].x, p.y - segPts[0].y) > 1e-9) { const nl: Entity = tool === 'cline' ? { t: 'line', a: segPts[0], b: p, cn: true } : { t: 'line', a: segPts[0], b: p }; sketch.push(nl); segPts = [p]; props(); dimAfterDraw(nl); }
     hover = p; draw(); return;
   }
   if (tool === 'arc') {
     segPts.push(p);
-    if (segPts.length === 3) { const [a, b, mm] = segPts; if (circle3(a, b, mm)) { sketch.push({ t: 'arc', a, b, m: mm }); props(); } else msg('Arc points are on one line: pick a point off the line.'); segPts = []; }
+    if (segPts.length === 3) { const [a, b, mm] = segPts; const c3 = circle3(a, b, mm); if (c3) { const ar3: Entity = { t: 'arc', a, b, m: mm }; sketch.push(ar3); props(); dimAfterDraw(ar3); } else msg('Arc points are on one line: pick a point off the line.'); segPts = []; }
     hover = p; draw(); return;
   }
   if (tool === 'ctan3') {
@@ -438,7 +473,7 @@ sk.addEventListener('pointerdown', (e) => {
   }
   if (tool === 'circ3') {
     segPts.push(p);
-    if (segPts.length === 3) { const [a, b, c3] = segPts; segPts = []; const cc = circle3(a, b, c3); if (cc) { sketch.push({ t: 'circle', c: cc.c, r: cc.r }); props(); msg(`Circle added: centre (${+cc.c.x.toFixed(3)}, ${+cc.c.y.toFixed(3)}), radius ${+cc.r.toFixed(3)} mm.`); } else msg('Circle: the three points are on one line. Pick points off the line.'); }
+    if (segPts.length === 3) { const [a, b, c3] = segPts; segPts = []; const cc = circle3(a, b, c3); if (cc) { const c3p: Entity = { t: 'circle', c: cc.c, r: cc.r }; sketch.push(c3p); props(); msg(`Circle added: centre (${+cc.c.x.toFixed(3)}, ${+cc.c.y.toFixed(3)}), radius ${+cc.r.toFixed(3)} mm.`); dimAfterDraw(c3p); } else msg('Circle: the three points are on one line. Pick points off the line.'); }
     hover = p; draw(); return;
   }
   if (tool === 'arcc') {
@@ -448,12 +483,12 @@ sk.addEventListener('pointerdown', (e) => {
       if (Math.hypot(q.x - c.x, q.y - c.y) < 1e-9) { msg('Arc: the end direction cannot be the centre.'); draw(); return; }
       let sw = a1 - a0; while (sw <= 1e-9) sw += 2 * Math.PI; while (sw > 2 * Math.PI) sw -= 2 * Math.PI; if (Math.abs(sw - 2 * Math.PI) < 1e-9) { msg('Arc: the end direction equals the start. Use Circle for a full circle.'); draw(); return; }
       const at = (an: number): P => ({ x: c.x + r * Math.cos(an), y: c.y + r * Math.sin(an) });
-      sketch.push({ t: 'arc', a: at(a0), b: at(a0 + sw), m: at(a0 + sw / 2) }); props(); msg(`Arc added: radius ${+r.toFixed(3)} mm, sweep ${+((sw * 180) / Math.PI).toFixed(3)} deg.`); }
+      const arcE: Entity = { t: 'arc', a: at(a0), b: at(a0 + sw), m: at(a0 + sw / 2) }; sketch.push(arcE); props(); msg(`Arc added: radius ${+r.toFixed(3)} mm, sweep ${+((sw * 180) / Math.PI).toFixed(3)} deg.`); dimAfterDraw(arcE); }
     hover = p; draw(); return;
   }
   if (tool === 'rectc') {
     segPts.push(p);
-    if (segPts.length === 2) { const [c, q] = segPts; segPts = []; const dx = Math.abs(q.x - c.x), dy = Math.abs(q.y - c.y); if (dx < 1e-9 || dy < 1e-9) { msg('Rectangle: the corner must differ from the centre in both X and Y.'); draw(); return; } sketch.push({ t: 'rect', a: { x: c.x - dx, y: c.y - dy }, b: { x: c.x + dx, y: c.y + dy } }); props(); msg(`Rectangle added: ${+(2 * dx).toFixed(3)} x ${+(2 * dy).toFixed(3)} mm about the centre.`); }
+    if (segPts.length === 2) { const [c, q] = segPts; segPts = []; const dx = Math.abs(q.x - c.x), dy = Math.abs(q.y - c.y); if (dx < 1e-9 || dy < 1e-9) { msg('Rectangle: the corner must differ from the centre in both X and Y.'); draw(); return; } const rctE: Entity = { t: 'rect', a: { x: c.x - dx, y: c.y - dy }, b: { x: c.x + dx, y: c.y + dy } }; sketch.push(rctE); props(); msg(`Rectangle added: ${+(2 * dx).toFixed(3)} x ${+(2 * dy).toFixed(3)} mm about the centre.`); dimAfterDraw(rctE); }
     hover = p; draw(); return;
   }
   if (tool === 'rect3') {
@@ -562,7 +597,7 @@ sk.addEventListener('pointermove', (e) => {
   if (drag) { drag.cur = p; drag.moved = true; draw(); }
 });
 let downAt = { x: 0, y: 0 };
-sk.addEventListener('pointerup', (ev) => { pan = null; if (winA && winB) { if (Math.hypot(ev.clientX - winPx.x, ev.clientY - winPx.y) > 8) windowSelect(winA, winB, ev.ctrlKey || ev.metaKey); winA = null; winB = null; draw(); } if (drag && Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 8) { const c = current(); if (c) sketch.push(c); drag = null; draw(); props(); } });
+sk.addEventListener('pointerup', (ev) => { pan = null; if (winA && winB) { if (Math.hypot(ev.clientX - winPx.x, ev.clientY - winPx.y) > 8) windowSelect(winA, winB, ev.ctrlKey || ev.metaKey); winA = null; winB = null; draw(); } if (drag && Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 8) { const c = current(); if (c) { sketch.push(c); drag = null; draw(); props(); dimAfterDraw(c); return; } drag = null; draw(); props(); } });
 const commitFillet = () => {
   const P0 = filPt!; const r = parseFloat($<HTMLInputElement>('dimin').value);
   try {
@@ -685,11 +720,23 @@ const commitDim = () => {
     if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== lc); msg((er as Error).message); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; if (xt) ex.x = xt; else delete ex.x; } } msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
   catch (er) { if (conflict) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); } msg((er as Error).message); return; }
   dimTarget = null; $('dimbox').style.display = 'none'; draw();
+  if (dimChain.length) { const nx = dimChain.shift()!; openDimBox(nx.e, nx.w, dimAnchor(nx.e, nx.w)); msg(`${dimName(nx.w)} (mm): type the value and press Enter, or Escape to keep ${+dimValue(nx.e, nx.w).toFixed(3)} mm.`); }
 };
 $('dimok').onclick = commitDim;
-$('dimin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitDim(); if (ev.key === 'Escape') { dimTarget = null; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; } });
+$('dimin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitDim(); if (ev.key === 'Escape') { dimTarget = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; } });
 const ctxm = $('ctxm');
 const endTool = (exitTool: boolean) => { polyPts = []; segPts = []; drag = null; if (exitTool) { tool = 'none'; refreshButtons(); } ctxm.style.display = 'none'; draw(); };
+sk.addEventListener('dblclick', (e) => {
+  if (mode !== 'sketch') return;
+  const r = sk.getBoundingClientRect(); const dpr = devicePixelRatio;
+  const d0 = dimLabelHit((e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr);
+  if (d0) { openDimBox(d0.e, d0.w, d0.pos); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; }
+  const p = ptRaw(e as unknown as PointerEvent); const h = dimHit(p); if (!h) return;
+  const ex = dims.find((x) => x.e === h.e && x.w === h.w); const ws = primaryDims(h.e);
+  dimChain = ws.filter((w) => w !== h.w).map((w) => ({ e: h.e, w }));
+  openDimBox(h.e, h.w, ex ? ex.pos : p);
+  msg(`${dimName(h.w)} (mm): type the value and press Enter.`);
+});
 sk.addEventListener('contextmenu', (e) => { e.preventDefault(); if (mode !== 'sketch') return; const r = $('gfx').getBoundingClientRect(); ctxm.style.left = e.clientX - r.left + 'px'; ctxm.style.top = e.clientY - r.top + 'px'; ctxm.style.display = 'block'; });
 $('ctxok').onclick = () => { if (tool === 'spline') commitSpline(); else if (tool === 'poly' && polyPts.length >= 3) { sketch.push({ t: 'poly', pts: polyPts }); props(); } endTool(true); };
 $('ctxcancel').onclick = () => endTool(true);
@@ -697,6 +744,7 @@ addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest(
 sk.addEventListener('wheel', (e) => { e.preventDefault(); cam.s = Math.min(80, Math.max(1, cam.s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); draw(); }, { passive: false });
 addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement).tagName === 'INPUT') return;
+  if (mode === 'sketch' && (tool === 'select' || tool === 'none') && selE.length === 1 && /^[0-9]$/.test(e.key) && primaryDims(selE[0]).length) { const s0 = selE[0]; const ws = primaryDims(s0); dimChain = ws.slice(1).map((w) => ({ e: s0, w })); openDimBox(s0, ws[0], dimAnchor(s0, ws[0]), e.key); msg(`${dimName(ws[0])} (mm): finish the number and press Enter.`); return; }
   if (e.key === 'Enter' && tool === 'spline' && polyPts.length >= 3) { commitSpline(); draw(); }
   else if (e.key === 'Enter' && polyPts.length >= 3) { sketch.push({ t: 'poly', pts: polyPts }); polyPts = []; draw(); props(); }
   if (e.key === 'Escape') endTool(!(polyPts.length || segPts.length || drag));
