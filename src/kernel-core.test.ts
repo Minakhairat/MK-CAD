@@ -369,6 +369,16 @@ console.log('one picked edge chamfer', vChPick.toFixed(3));
 if (!(Math.abs(vChPick - 11980) < 0.05)) { console.error('FAIL chamfer on one picked edge should be 11980, got', vChPick); process.exit(1); } console.log('ok chamfer on one picked edge matches the measured 11980');
 { let hit = false; try { pickFil('fillet', [[40, 0, 60]]); } catch (e) { hit = /no edge was selected|landed on an edge/.test((e as Error).message); } if (!hit) { console.error('FAIL a picked point off every edge must be refused'); process.exit(1); } console.log('ok a picked point that sits on no edge is refused'); }
 { let hit = false; try { buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked' }]); } catch (e) { hit = /no edge was picked/.test((e as Error).message); } if (!hit) { console.error('FAIL Edges: picked with no points must be refused'); process.exit(1); } console.log('ok picked edges with no points is refused'); }
+// Shell: the face that stays open is picked in the 3D view
+const shellPick = (pts: number[][]) => V(buildBodies(R, [plate, { kind: 'shell', sketch: [], depth: 2, edges: 'picked', fpick: pts }]));
+const vOpenTop = shellPick([[20, 15, 10]]);
+console.log('shell open on the picked top face', vOpenTop.toFixed(2));
+if (!(Math.abs(vOpenTop - 4512) < 0.05)) { console.error('FAIL shell on the picked top face should leave 4512 mm3, got', vOpenTop); process.exit(1); } console.log('ok shell on the picked top face matches the measured 4512');
+const vOpenSide = shellPick([[40, 15, 5]]);
+console.log('shell open on a picked side face', vOpenSide.toFixed(2));
+if (!(Math.abs(vOpenSide - 6072) < 0.05)) { console.error('FAIL shell on a picked side face should leave 6072 mm3, got', vOpenSide); process.exit(1); } console.log('ok shell on a picked side face matches the measured 6072 and differs from the top');
+{ let hit = false; try { shellPick([[200, 200, 200]]); } catch (e) { hit = /flat face/.test((e as Error).message); } if (!hit) { console.error('FAIL a picked point off every face must be refused'); process.exit(1); } console.log('ok a picked point that sits on no flat face is refused'); }
+{ let hit = false; try { buildBodies(R, [plate, { kind: 'shell', sketch: [], depth: 2, edges: 'picked' }]); } catch (e) { hit = /no face was picked/.test((e as Error).message); } if (!hit) { console.error('FAIL Shell with Edges: picked and no face must be refused'); process.exit(1); } console.log('ok Shell with picked faces and no points is refused'); }
 // Rib: a thin wall along one sketch line, fused to the part
 const lineE = (x0: number, y0: number, x1: number, y1: number) => ({ t: 'line', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } }) as any;
 const ribB = (extra: Partial<Spec>) => buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]);
