@@ -1236,6 +1236,25 @@ if (ppyz) ppyz.onclick = () => (wpMode ? setWpBase('YZ') : pickPlane('YZ'));
 $('ppx').onclick = () => { wpMode = false; $('pp').classList.remove('show'); };
 /** Sketch on a face: ray -> flat face lying in an X, Y or Z plane -> the sketch plane/offset/flip that reproduces it (outward normal = sketch normal). */
 type FaceHit = { plane: PlaneId; off: number; flip: boolean; text: string };
+/** True when a triangle next to the hit one (sharing an edge) is turned by a small angle, which means the surface is curved even if the hit triangle's own normals look flat. A crease between two flat faces (about 90 degrees) is not curvature. */
+function curvedNear(g: THREE.BufferGeometry, f: THREE.Face): boolean {
+  const pos = g.getAttribute('position') as THREE.BufferAttribute | undefined; if (!pos) return false;
+  const idx = g.getIndex(); const key = (i: number) => `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+  const own = [f.a, f.b, f.c]; const ownKeys = new Set(own.map(key));
+  const va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+  const nrm = (i0: number, i1: number, i2: number) => { va.fromBufferAttribute(pos, i0); vb.fromBufferAttribute(pos, i1); vc.fromBufferAttribute(pos, i2); return new THREE.Vector3().copy(vb).sub(va).cross(vc.clone().sub(va)); };
+  const n0 = nrm(own[0], own[1], own[2]); if (!isFinite(n0.x) || n0.lengthSq() < 1e-18) return false; n0.normalize();
+  const tris = idx ? idx.count / 3 : pos.count / 3;
+  for (let t = 0; t < tris; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    if (i0 === own[0] && i1 === own[1] && i2 === own[2]) continue;
+    let shared = 0; for (const i of [i0, i1, i2]) if (ownKeys.has(key(i))) shared++;
+    if (shared !== 2) continue;
+    const n1 = nrm(i0, i1, i2); if (!isFinite(n1.x) || n1.lengthSq() < 1e-18) continue; n1.normalize();
+    const d = Math.abs(n1.dot(n0)); if (d > 0.6 && d < 0.9999) return true; // a small but real angle means a smooth surface; a sharp crease between two flat faces is close to 0
+  }
+  return false;
+}
 function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
   group.updateMatrixWorld(true);
   const hits = rc.intersectObjects(group.children.filter((o) => (o as THREE.Mesh).isMesh), false);
@@ -1245,8 +1264,9 @@ function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
   if (rc.ray.direction.dot(n) > 0) n.negate(); // outward = toward the viewer
   const nat = g.getAttribute('normal');
   if (nat) { for (const vi of [h.face.a, h.face.b, h.face.c]) { const vn = new THREE.Vector3().fromBufferAttribute(nat as THREE.BufferAttribute, vi).transformDirection(mesh.matrixWorld); if (Math.abs(vn.dot(n)) < 0.9999) return 'That face is curved. Only flat faces parallel to the X, Y or Z planes can be sketched on.'; } }
+  if (curvedNear(g, h.face)) return 'That face is curved. Only flat faces parallel to the X, Y or Z planes can be sketched on.';
   const ax = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)]; const k = ax.findIndex((v) => v > 0.9999);
-  if (k < 0) return 'That flat face is not parallel to the X, Y or Z plane. Only axis-parallel faces can be sketched on for now.';
+  if (k < 0) return 'That face is not parallel to the X, Y or Z plane (it is curved or slanted). Only flat faces parallel to the X, Y or Z planes can be sketched on for now.';
   const v0 = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute, h.face.a).applyMatrix4(mesh.matrixWorld);
   const c = Math.round([v0.x, v0.y, v0.z][k] * 1e5) / 1e5; const sgn = [n.x, n.y, n.z][k] > 0 ? 1 : -1;
   // plane normals: XY +Z, YZ +X, XZ -Y. A flipped plane has the opposite normal and world coordinate = -offset along it.
