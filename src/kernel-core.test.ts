@@ -64,6 +64,15 @@ tpRej('with Through All', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth
 tpRej('at 90 deg', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 90 }, /between 0.01 and 80/);
 tpRej('with a hole in the profile', { kind: 'extrude', sketch: [rect(0, 0, 40, 30), { t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 10, taper: 5 }, /single closed profile/);
 tpRej('too large for the profile', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 60 }, /too large|vanish|failed/i);
+// Split with a work plane, keep one side
+const box20: Spec = { kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 20 };
+const splitV = (plane: any, off: number, side: any, extra: Spec[] = [box20]) => V(buildBodies(R, [...extra, { kind: 'split', sketch: [], depth: 0, plane, off, side }]));
+near(splitV('XY', 8, 'low'), 3200, 1e-6, 'split a 20x20x20 box at XY 8 keeps the part below: 3200');
+near(splitV('XY', 8, 'high'), 4800, 1e-6, 'split keeps the part above the same plane: 4800');
+near(splitV('XZ', 5, 'low', [{ kind: 'extrude', sketch: [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], depth: 20 }]), 5054.8156, 0.01, 'split a cylinder at XZ 5 keeps the smaller-Y side');
+let spOut = false; try { splitV('XY', 50, 'low'); } catch (e) { spOut = /does not cut through/.test((e as Error).message); } if (!spOut) { console.error('FAIL split outside the body should be rejected'); process.exit(1); } console.log('ok split with the plane outside the body rejected');
+let spNone = false; try { buildBodies(R, [{ kind: 'split', sketch: [], depth: 0, plane: 'XY', off: 1 }]); } catch (e) { spNone = /needs an existing solid/.test((e as Error).message); } if (!spNone) { console.error('FAIL split without a body'); process.exit(1); } console.log('ok split without a body rejected');
+let spBad = false; try { splitV('XY', NaN, 'low'); } catch (e) { spBad = /plane offset must be a number/.test((e as Error).message); } if (!spBad) { console.error('FAIL split with a bad offset'); process.exit(1); } console.log('ok split with a non-numeric offset rejected');
 let tNo = false; try { buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }, { kind: 'chamfer', sketch: [], depth: 1, edges: 'top' }, { kind: 'shell', sketch: [], depth: 1.5, edges: 'top' }]); } catch (e) { tNo = /no effect/.test((e as Error).message); }
 console.log(tNo ? 'ok shell that the kernel cannot apply is reported, not silent' : 'NOTE shell after fillet+chamfer applied');
 // True arcs: half disc from a line + 3-point arc. A sampled arc would be ~0.1 mm3 off; exact arcs match pi*r^2/2*h.
