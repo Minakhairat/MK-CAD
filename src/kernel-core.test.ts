@@ -105,6 +105,10 @@ console.log('ok threaded hole removes the hole plus the thread');
   near(thick, typed, 0.001, 'through all follows the plate to 20 mm and matches typing 20');
   console.log('ok threaded hole through all follows the plate thickness');
 }
+// Suppressed features are skipped: the bodies from the features before them stand.
+near(V(buildBodies(R, [plate, { ...H(20, 5, 10), sup: true }])), 12000, 0.01, 'a suppressed hole leaves the plate whole');
+{ let t = false; try { buildBodies(R, [{ ...plate, sup: true }, H(20, 5, 10)]); } catch { t = true; } if (!t) { console.error('FAIL a hole after a suppressed extrude must be rejected (there is no solid)'); process.exit(1); } console.log('ok a hole after a suppressed extrude is rejected'); }
+near(V(buildBodies(R, [{ ...plate, sup: true }])), 0, 0.01, 'suppressing the only solid leaves nothing to build');
 // A Hole feature can drill a pattern of copies of the same hole
 const HP = (extra: Partial<Spec>) => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 10, y: 15 }, r: 2.5 }], depth: 0, ...extra }) as Spec;
 near(V(buildBodies(R, [plate, HP({ pcn: 3, pcn2: 1, psp: 10, psp2: 0 })])), 12000 - 3 * Math.PI * 6.25 * 10, 0.01, 'a 3 x 1 hole pattern at 10 mm drills three holes');
