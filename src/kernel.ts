@@ -27,6 +27,12 @@ export async function computeBodies(feats: Spec[]): Promise<Body[]> {
     return { shape, geo };
   });
 }
+export async function importStepText(text: string): Promise<R.Shape3D[]> {
+  await loadKernel();
+  const s = (await R.importSTEP(new Blob([text], { type: 'model/step' }))) as any;
+  const solids = Array.isArray(s?.solids) && s.solids.length ? s.solids : s?.shapeType === 'SOLID' ? [s] : [];
+  return solids as R.Shape3D[];
+}
 export async function stepOf(bodies: Body[]): Promise<Blob> {
   const s = bodies.length === 1 ? bodies[0].shape : R.makeCompound(bodies.map((b) => b.shape));
   return s.blobSTEP();
