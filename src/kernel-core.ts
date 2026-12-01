@@ -171,14 +171,27 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       } else if (ht !== 'simple') throw new Error('Hole: the type must be simple, counterbore or countersink.');
       return tools;
       };
-      // A hole pattern repeats the same cut at an offset grid, so one Hole feature can drill several holes.
-      const pcx = f.pcn ?? 1, pcy = f.pcn2 ?? 1, psx = f.psp ?? 0, psy = f.psp2 ?? 0;
-      if (!Number.isInteger(pcx) || pcx < 1 || pcx > 50 || !Number.isInteger(pcy) || pcy < 1 || pcy > 50) throw new Error('Hole pattern: the copies must be whole numbers from 1 to 50.');
-      if (!isFinite(psx) || !isFinite(psy)) throw new Error('Hole pattern: the spacing must be a number.');
-      if ((pcx > 1 || pcy > 1) && psx === 0 && psy === 0) throw new Error('Hole pattern: with more than one copy, at least one spacing must not be 0.');
+      // A hole pattern repeats the same cut at each position: a rectangular grid, or copies around the Z axis.
+      const offs: [number, number][] = [];
+      if (f.pat === 'circ') {
+        const n = f.pcn ?? 4, ang = f.pang ?? 360;
+        if (!Number.isInteger(n) || n < 2 || n > 50) throw new Error('Hole pattern: the circular count must be a whole number from 2 to 50.');
+        if (!isFinite(ang) || ang <= 0 || ang > 360) throw new Error('Hole pattern: the total angle must be more than 0 and at most 360 degrees.');
+        const step = ang >= 360 ? 360 / n : ang / (n - 1);
+        for (let k = 0; k < n; k++) {
+          const a = (k * step) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+          offs.push([c.c.x * ca - c.c.y * sa - c.c.x, c.c.x * sa + c.c.y * ca - c.c.y]);
+        }
+      } else {
+        const pcx = f.pcn ?? 1, pcy = f.pcn2 ?? 1, psx = f.psp ?? 0, psy = f.psp2 ?? 0;
+        if (!Number.isInteger(pcx) || pcx < 1 || pcx > 50 || !Number.isInteger(pcy) || pcy < 1 || pcy > 50) throw new Error('Hole pattern: the copies must be whole numbers from 1 to 50.');
+        if (!isFinite(psx) || !isFinite(psy)) throw new Error('Hole pattern: the spacing must be a number.');
+        if ((pcx > 1 || pcy > 1) && psx === 0 && psy === 0) throw new Error('Hole pattern: with more than one copy, at least one spacing must not be 0.');
+        for (let ix = 0; ix < pcx; ix++) for (let iy = 0; iy < pcy; iy++) offs.push([ix * psx, iy * psy]);
+      }
       const probe = R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1]);
       const allTools: Replicad.Shape3D[] = [];
-      for (let ix = 0; ix < pcx; ix++) for (let iy = 0; iy < pcy; iy++) allTools.push(...buildTools(ix * psx, iy * psy));
+      for (const [ox, oy] of offs) allTools.push(...buildTools(ox, oy));
       const out: Replicad.Shape3D[] = []; let changed = false;
       for (const b of bodies) { if (!touches(b, probe)) { out.push(b); continue; } let r = b; for (const t of allTools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
