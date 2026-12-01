@@ -6,7 +6,7 @@ import { toOBJ, toSTEP, toDXF } from './exporters';
 import { solveSketch, solveCircleSketch, dofSketch, redundantSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
 import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
-import { computeBodies, stepOf, loadKernel, importStepText, Body as KBody } from './kernel';
+import { computeBodies, stepOf, loadKernel, importStepText, exactProps, Body as KBody } from './kernel';
 import type { Spec } from './kernel-core';
 import { textRects } from './textfont';
 import { parseDxf } from './dxf-import';
@@ -817,6 +817,8 @@ async function importShapesOf(f: Feature): Promise<any[]> {
   importCache.set(f, sh); return sh;
 }
 /** Build the solid bodies for a feature list, importing any STEP features first. */
+/** Volume of the kernel result, measured by OpenCascade, not from the display mesh. */
+const shownVol = () => (shown ? exactProps(shown).vol : 0);
 async function bodiesOf(list: Feature[]): Promise<KBody[]> {
   const specs: Spec[] = [];
   for (const f of list) specs.push(f.kind === 'import' ? specOf(f, await importShapesOf(f)) : specOf(f));
@@ -828,7 +830,7 @@ async function applyFeatures(next: Feature[]): Promise<boolean> {
   if (needsKernel(next)) {
     msg('Computing solid (the first time this loads the geometry kernel)...');
     try { bodies = await bodiesOf(next); } catch (e) { msg((e as Error).message); return false; }
-    if (bodies) msg(`${next.length} feature(s). Total volume: ${bodies.reduce((s, b) => s + volume(b.geo), 0).toFixed(1)} mm³`);
+    if (bodies) msg(`${next.length} feature(s). Total volume: ${exactProps(bodies).vol.toFixed(1)} mm³ (exact from the kernel)`);
   }
   shown?.forEach((b) => b.geo.dispose()); shown = bodies; features = next; return true;
 }
@@ -1547,8 +1549,8 @@ $('dok').onclick = async () => {
     if (!(await applyFeatures(next))) { geo.dispose(); return; }
     old?.geo.dispose(); sel = ed !== null ? ed : features.length - 1; editing = null;
     pending = null; pendingSrc = null; $('dlg').classList.remove('show'); dlgKind = null; rebuild(); setView('home'); tree(); refreshButtons();
-    const vol = shown ? shown.reduce((s, x) => s + volume(x.geo), 0) : volume(f.geo);
-    msg(`${features.length} feature(s). ${shown ? 'Total volume' : 'Volume of last'}: ${vol.toFixed(1)} mm³${op !== 'new' ? ` (${op})` : ''}`);
+    const vol = shown ? shownVol() : volume(f.geo);
+    msg(`${features.length} feature(s). ${shown ? 'Total volume' : 'Volume of last'}: ${vol.toFixed(1)} mm³${op !== 'new' ? ` (${op})` : ''}${shown ? ' (exact from the kernel)' : ' (approximate: from the display mesh)'}`);
     if (mobile()) $('browser').classList.remove('open');
   } catch (err) { msg((err as Error).message); }
 };
@@ -1632,7 +1634,7 @@ $('mok').onclick = async () => {
     const hl = modEdit !== null ? features.map((x, k) => (k === modEdit ? hf : x)) : [...features, hf]; const hsel = modEdit ?? hl.length - 1;
     if (!(await applyFeatures(hl))) return;
     sel = hsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); rebuild(); tree(); refreshButtons();
-    msg(`Hole applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Hole applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'rib') {
     const rh = parseFloat(($('msize') as HTMLInputElement).value), rw = parseFloat(($('rwid') as HTMLInputElement).value);
@@ -1643,7 +1645,7 @@ $('mok').onclick = async () => {
     const rl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? rf : x)) : [...features, rf]; const rsel = modEdit ?? rl2.length - 1;
     if (!(await applyFeatures(rl2))) return;
     sel = rsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; pending = null; pendingSrc = null; rebuild(); tree(); refreshButtons();
-    msg(`Rib applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Rib applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'thread') {
     const len = parseFloat(($('msize') as HTMLInputElement).value), pit = parseFloat(($('tpitch') as HTMLInputElement).value);
@@ -1657,7 +1659,7 @@ $('mok').onclick = async () => {
     const tl3 = modEdit !== null ? features.map((x, k) => (k === modEdit ? tf2 : x)) : [...features, tf2]; const tsel2 = modEdit ?? tl3.length - 1;
     if (!(await applyFeatures(tl3))) return;
     sel = tsel2; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; pending = null; pendingSrc = null; rebuild(); tree(); refreshButtons();
-    msg(`Thread applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Thread applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'direct') {
     const dx = parseFloat(($('dirmx') as HTMLInputElement).value) || 0, dy = parseFloat(($('dirmy') as HTMLInputElement).value) || 0, dz = parseFloat(($('dirmz') as HTMLInputElement).value) || 0;
@@ -1668,7 +1670,7 @@ $('mok').onclick = async () => {
     const dl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? df : x)) : [...features, df]; const dsel = modEdit ?? dl2.length - 1;
     if (!(await applyFeatures(dl2))) return;
     sel = dsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
-    msg(`Direct applied: moved ${dx}, ${dy}, ${dz} mm. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Direct applied: moved ${dx}, ${dy}, ${dz} mm. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'thicken') {
     const td = parseFloat(($('msize') as HTMLInputElement).value);
@@ -1678,7 +1680,7 @@ $('mok').onclick = async () => {
     const tl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? tf : x)) : [...features, tf]; const tsel = modEdit ?? tl2.length - 1;
     if (!(await applyFeatures(tl2))) return;
     sel = tsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
-    msg(`Thicken/Offset applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Thicken/Offset applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'mirror') {
     const mp = ($('mrmplane') as HTMLSelectElement).value as 'XY' | 'XZ' | 'YZ';
@@ -1689,7 +1691,7 @@ $('mok').onclick = async () => {
     const ml2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? mf : x)) : [...features, mf]; const msel2 = modEdit ?? ml2.length - 1;
     if (!(await applyFeatures(ml2))) return;
     sel = msel2; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
-    msg(`Mirror applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Mirror applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'combine') {
     const cop = ($('mcop') as HTMLSelectElement).value as 'join' | 'cut' | 'intersect';
@@ -1700,7 +1702,7 @@ $('mok').onclick = async () => {
     const cl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? cf : x)) : [...features, cf]; const csel = modEdit ?? cl2.length - 1;
     if (!(await applyFeatures(cl2))) return;
     sel = csel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
-    msg(`Combine applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Combine applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   if (modKind === 'pattern') {
     const typ = ($('ptyp') as HTMLSelectElement).value as 'rect' | 'circ';
@@ -1711,7 +1713,7 @@ $('mok').onclick = async () => {
     const pl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? pf : x)) : [...features, pf]; const psel = modEdit ?? pl2.length - 1;
     if (!(await applyFeatures(pl2))) return;
     sel = psel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
-    msg(`Pattern applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
+    msg(`Pattern applied. Total volume: ${shownVol().toFixed(1)} mm³`); return;
   }
   const size = parseFloat(($('msize') as HTMLInputElement).value); const edges = ($('medges') as HTMLSelectElement).value as Feature['edges'];
   const isFilCha = modKind === 'fillet' || modKind === 'chamfer';
@@ -1728,7 +1730,7 @@ $('mok').onclick = async () => {
   const ml = modEdit !== null ? features.map((x, k) => (k === modEdit ? f : x)) : [...features, f]; const msel = modEdit ?? ml.length - 1;
   if (!(await applyFeatures(ml))) return;
   sel = msel; modEdit = null; $('mdlg').classList.remove('show'); const k = modKind; modKind = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); rebuild(); tree(); refreshButtons();
-  msg(`${k[0].toUpperCase() + k.slice(1)} applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`);
+  msg(`${k[0].toUpperCase() + k.slice(1)} applied. Total volume: ${shownVol().toFixed(1)} mm³`);
 };
 $('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); };
 $('undo').onclick = async () => { if (!features.length) return; if (!(await applyFeatures(features.slice(0, -1)))) return; sel = null; rebuild(); tree(); refreshButtons(); };
@@ -1804,7 +1806,7 @@ $('imp').onclick = () => ($('impfile') as HTMLInputElement).click();
   const list = [...features, nf];
   if (!(await applyFeatures(list))) return;
   sel = list.length - 1; rebuild(); tree(); refreshButtons();
-  msg(`Imported ${f.name}. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`);
+  msg(`Imported ${f.name}. Total volume: ${shownVol().toFixed(1)} mm³`);
 };
 ($('file') as HTMLInputElement).onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) { try { load(await f.text()); } catch { msg('Invalid file'); } } };
 function overlapPair(): [number, number] | null {
@@ -1881,13 +1883,14 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.h
 // ---------- Inspect: physical properties (mass, volume, area, center of gravity) ----------
 
 function physProps() {
-  const geos = shown ? shown.map((b) => b.geo) : features.map((f) => f.geo);
+  if (shown) { const e = exactProps(shown); return { bodies: shown.length, vol: e.vol, area: e.area, cg: e.cg, exact: true }; }
+  const geos = features.map((f) => f.geo);
   let V = 0, A = 0, cx = 0, cy = 0, cz = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const g of geos) { const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
     for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(pos, idx ? idx.getX(i) : i); b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1); c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2);
       const v = a.dot(b.clone().cross(c)) / 6; V += v; cx += (v * (a.x + b.x + c.x)) / 4; cy += (v * (a.y + b.y + c.y)) / 4; cz += (v * (a.z + b.z + c.z)) / 4;
       A += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2; } }
-  const s = V < 0 ? -1 : 1; V *= s; return { bodies: geos.length, vol: V, area: A, cg: V > 1e-12 ? { x: (cx * s) / V, y: (cy * s) / V, z: (cz * s) / V } : null };
+  const s = V < 0 ? -1 : 1; V *= s; return { bodies: geos.length, vol: V, area: A, cg: V > 1e-12 ? { x: (cx * s) / V, y: (cy * s) / V, z: (cz * s) / V } : null, exact: false };
 }
 function physCard() {
   let box = document.getElementById('phys');
@@ -1896,7 +1899,7 @@ function physCard() {
   const f = (x: number, k = 3) => (Math.abs(x) >= 1e5 ? x.toExponential(4) : x.toFixed(k));
   box.innerHTML = `<h5 style="margin:0;padding:5px 8px;background:#cfd6e2;border-bottom:1px solid #b9c0cf;display:flex;justify-content:space-between">Physical properties<button id="physx" style="border:0;background:none;font-size:14px">\u2715</button></h5><div style="padding:8px;display:grid;gap:5px">`
     + `<label>Material <select id="physmat" style="width:100%;margin-top:2px">${MATS.map((m, i) => `<option value="${i}"${i === matIdx ? ' selected' : ''}>${m[0]} (${m[1]} g/cm\u00B3)</option>`).join('')}</select></label>`
-    + (p.bodies ? `<div>Bodies: <b>${p.bodies}</b></div><div>Mass: <b>${f(mass, 5)} kg</b> (${f(mass * 1000, 2)} g, ${f(mass * 2.20462262, 5)} lb)</div><div>Volume: <b>${f(p.vol, 2)} mm\u00B3</b></div><div>Surface area: <b>${f(p.area, 2)} mm\u00B2</b></div>` + (p.cg ? `<div>Center of gravity (model axes, mm): X <b>${f(p.cg.x)}</b>  Y <b>${f(p.cg.y)}</b>  Z <b>${f(p.cg.z)}</b></div>` : '') : '<div>No solid in the part yet. Extrude or revolve a sketch first.</div>')
+    + (p.bodies ? `<div>Bodies: <b>${p.bodies}</b></div><div>Mass: <b>${f(mass, 5)} kg</b> (${f(mass * 1000, 2)} g, ${f(mass * 2.20462262, 5)} lb)</div><div>Volume: <b>${f(p.vol, 2)} mm\u00B3</b></div><div>Surface area: <b>${f(p.area, 2)} mm\u00B2</b></div>` + (p.cg ? `<div>Center of gravity (model axes, mm): X <b>${f(p.cg.x)}</b>  Y <b>${f(p.cg.y)}</b>  Z <b>${f(p.cg.z)}</b></div>` : '') + `<div style="color:#44586d;font-size:11px;line-height:1.35">${p.exact ? 'Measured by the geometry kernel on the exact solid.' : 'Approximate: measured on the display mesh.'}</div>` : '<div>No solid in the part yet. Extrude or revolve a sketch first.</div>')
     + `<div style="color:#667;font-size:11px">Computed from the display mesh (a triangle approximation); no error bound is guaranteed. Curved faces are approximated, so volume, area and center of gravity are estimates. Density for the chosen material: ${MATS[matIdx][2]}. This is one reference value, real alloys, tempers and moisture differ, so check your own material data. Bodies that overlap are counted separately.</div></div>`;
   (document.getElementById('physx') as HTMLElement).onclick = () => box!.remove();
   (document.getElementById('physmat') as HTMLSelectElement).onchange = (e) => { matIdx = +(e.target as HTMLSelectElement).value; physCard(); try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } };
