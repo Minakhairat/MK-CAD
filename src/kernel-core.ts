@@ -343,7 +343,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       if (op === 'cut' ? Math.abs(vb - vr) > 1e-6 : vr > 1e-6) changed = true;
       if (vr > 1e-6) out.push(r);
     }
-    if (!changed) throw new Error(`${n}: ${op === 'cut' ? 'Cut' : 'Intersect'}: the shape does not overlap any solid.`);
+    if (!changed) throw new Error(`${n}: ${op === 'cut' ? 'Cut' : 'Intersect'}: the shape does not overlap any solid.${op === 'cut' ? ' The direction points away from the part: press the direction (flip) button and try again.' : ''}`);
     bodies = out;
   });
   return bodies;
