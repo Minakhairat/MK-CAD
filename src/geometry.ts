@@ -285,4 +285,4 @@ export function nearestOnArc(p: P, a: P, b: P, m: P): P | null {
   const inside = ccw ? norm(ap - a0) <= norm(a1 - a0) : norm(a0 - ap) <= norm(a0 - a1);
   if (inside && d > 1e-9) return { x: k.c.x + (p.x - k.c.x) / d * k.r, y: k.c.y + (p.y - k.c.y) / d * k.r };
   return Math.hypot(p.x - a.x, p.y - a.y) <= Math.hypot(p.x - b.x, p.y - b.y) ? { x: a.x, y: a.y } : { x: b.x, y: b.y };
-                                                                                 }
+}
