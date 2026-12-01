@@ -713,12 +713,12 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.75)); const dl = new THREE.Directio
 const gridH = new THREE.GridHelper(200, 20, 0x7f93b5, 0xaebfda); gridH.rotateX(Math.PI / 2); scene.add(gridH);
 const group = new THREE.Group(); scene.add(group);
 let shown: KBody[] | null = null; // kernel result (Join/Cut/Intersect); null = draw each feature
-const isMod = (k: string) => k === 'hole' || k === 'fillet' || k === 'chamfer' || k === 'shell';
+const isMod = (k: string) => k === 'hole' || k === 'fillet' || k === 'chamfer' || k === 'shell' || k === 'draft';
 const needsKernel = (fs: Feature[]) => fs.some((f) => f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil' || (f.op ?? 'new') !== 'new' || isMod(f.kind) || f.sketch.some((e) => e.t === 'poly' && !!(e.ell || e.spl)));
 const geoOf = (f: { kind: Feature['kind']; sketch: any; depth: number; dir?: any; plane?: any; orient?: any; off?: number; depth2?: number }) => (isMod(f.kind) ? new THREE.BufferGeometry() : buildGeometry(f.kind === 'revolve' ? 'revolve' : 'extrude', f.sketch, f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil' ? 1 : f.depth, f.dir, f.plane, f.orient, f.off, f.depth2 ?? 0));
 const specOf = (f: Feature): Spec => ({ kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, plane: isMod(f.kind) ? undefined : f.plane, orient: isMod(f.kind) ? undefined : f.orient, off: isMod(f.kind) ? undefined : f.off, path: f.path, s2: f.s2, depth2: f.depth2, thru: f.thru, pitch: f.pitch });
 /** Try a new feature list. Computes the solid when Join/Cut/Intersect is involved. Returns false (and a message) when it fails. */
-const mixedPlaneMsg = (fs: Feature[]) => (fs.some((f) => (f.plane && f.plane !== 'XY') || f.orient?.r || f.orient?.f || f.off) && fs.some((f) => isMod(f.kind)) ? 'Refused: Hole, Fillet, Chamfer and Shell are not verified on parts that have XZ or YZ features yet (they work in world axes). The model was not changed.' : '');
+const mixedPlaneMsg = (fs: Feature[]) => (fs.some((f) => (f.plane && f.plane !== 'XY') || f.orient?.r || f.orient?.f || f.off) && fs.some((f) => isMod(f.kind)) ? 'Refused: Hole, Fillet, Chamfer, Shell and Draft are not verified on parts that have XZ or YZ features yet (they work in world axes). The model was not changed.' : '');
 async function applyFeatures(next: Feature[]): Promise<boolean> {
   { const mm = mixedPlaneMsg(next); if (mm) { msg(mm); return false; } }
   let bodies: KBody[] | null = null;
@@ -780,7 +780,7 @@ function refreshButtons() {
   ($('extrude') as HTMLButtonElement).disabled = !model || !pending; ($('revolve') as HTMLButtonElement).disabled = !model || !pending; ($('sweep') as HTMLButtonElement).disabled = !model || !pending; { const cb = document.getElementById('coil') as HTMLButtonElement | null; if (cb) cb.disabled = !model || !pending; }
   { const lf = document.getElementById('loft') as HTMLButtonElement | null; if (lf) lf.disabled = !model || !pending; }
   ($('editft') as HTMLButtonElement).disabled = !model || sel === null; ($('delft') as HTMLButtonElement).disabled = !model || sel === null;
-  for (const id of ['hol', 'fil', 'cha', 'she']) ($(id) as HTMLButtonElement).disabled = !model || !features.length;
+  for (const id of ['hol', 'fil', 'cha', 'she', 'dra']) ($(id) as HTMLButtonElement).disabled = !model || !features.length;
   for (const id of ['stl', 'obj', 'step']) ($(id) as HTMLButtonElement).disabled = !features.length; ($('startsk') as HTMLButtonElement).disabled = !model;
   document.querySelectorAll<HTMLButtonElement>('[data-proxy]').forEach((b) => (b.disabled = ($(b.dataset.proxy!) as HTMLButtonElement).disabled));
   document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
@@ -795,7 +795,7 @@ function tree() {
   node('Part1', 0, 'p'); node(`Solid Bodies(${shown ? shown.length : features.length})`, 1, ''); node('View: Master', 1, ''); node('Origin', 1, 'o'); node('XY Plane', 2, ''); node('X Axis', 2, ''); node('Y Axis', 2, '');
   features.forEach((f, i) => {
     if (f.kind === 'hole') { const c = f.sketch[0] as any; node(`Hole${i + 1}  (Ø${(2 * c.r).toFixed(2)} mm at ${c.c.x}, ${c.c.y}; ${f.depth > 0 ? f.depth + ' mm deep' : 'through all'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
-    if (isMod(f.kind)) { node(`${f.kind[0].toUpperCase()}${f.kind.slice(1)}${i + 1}  (${f.depth} mm, ${f.edges ?? 'all'} ${f.kind === 'shell' ? 'open face' : 'edges'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
+    if (isMod(f.kind)) { const lbl = f.kind === 'draft' ? `(${f.depth}°, flat side faces, bottom face neutral)` : `(${f.depth} mm, ${f.edges ?? 'all'} ${f.kind === 'shell' ? 'open face' : 'edges'})`; node(`${f.kind[0].toUpperCase()}${f.kind.slice(1)}${i + 1}  ${lbl}`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
     node(`${featName(f)}${i + 1}  (${f.kind === 'extrude' ? (f.thru ? 'through all' : f.dir === 'asym' ? `${f.depth} mm A, ${f.depth2 ?? 0} mm B` : f.depth + ' mm') : f.kind === 'coil' ? `pitch ${f.pitch ?? '?'} mm, height ${f.depth} mm` : f.kind === 'sweep' ? (f.path?.length ?? 0) + ' path pt' : f.kind === 'loft' ? '2 sections, ' + Math.abs(f.depth) + ' mm apart' : '360\u00B0'}${f.op && f.op !== 'new' ? ', ' + f.op : ''})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, () => editFeature(i), sel === i);
     node(`Sketch${i + 1}`, 2, 's', () => { sel = i; rebuild(); tree(); refreshButtons(); }, () => editFeature(i), sel === i);
   });
@@ -1166,7 +1166,7 @@ $('dok').onclick = async () => {
     if (mobile()) $('browser').classList.remove('open');
   } catch (err) { msg((err as Error).message); }
 };
-let modKind: 'fillet' | 'chamfer' | 'shell' | null = null; let modEdit: number | null = null;
+let modKind: 'fillet' | 'chamfer' | 'shell' | 'draft' | null = null; let modEdit: number | null = null;
 function holePoints(): { x: number; y: number; f: number }[] {
   const out: { x: number; y: number; f: number }[] = [];
   features.forEach((f, i) => { if (f.kind === 'hole' || f.off || (f.plane && f.plane !== 'XY') || (f.orient && ((f.orient.r ?? 0) !== 0 || f.orient.f))) return; const ents = (f.src?.ents ?? f.sketch) as any[]; ents.forEach((e) => { if (e && e.t === 'point' && e.p) out.push({ x: e.p.x, y: e.p.y, f: i + 1 }); }); });
@@ -1188,20 +1188,20 @@ function openHole() {
   $('mdlgmsg').textContent = 'Drilled from the top of the solid, along -Z. Position is on the sketch plane (mm).'; $('mdlg').classList.add('show');
 }
 $('hol').onclick = openHole;
-function openMod(k: 'fillet' | 'chamfer' | 'shell') {
+function openMod(k: 'fillet' | 'chamfer' | 'shell' | 'draft') {
   if (!features.length) { msg('Create a solid first.'); return; }
-  holeUI(false); ($('mdlg').querySelector('.notholeonly') as HTMLElement).style.display = ''; ($('msize') as HTMLInputElement).min = '0.01'; if (($('msize') as HTMLInputElement).value === '0') ($('msize') as HTMLInputElement).value = '2';
+  holeUI(false); ($('mdlg').querySelector('.notholeonly') as HTMLElement).style.display = k === 'draft' ? 'none' : ''; ($('msize') as HTMLInputElement).min = k === 'draft' ? '-50' : '0.01'; if (($('msize') as HTMLInputElement).value === '0') ($('msize') as HTMLInputElement).value = k === 'draft' ? '5' : '2';
   modKind = k; $('mdlgt').textContent = k[0].toUpperCase() + k.slice(1);
-  $('mlabel').textContent = k === 'fillet' ? 'Radius (mm)' : k === 'chamfer' ? 'Distance (mm)' : 'Wall thickness (mm)';
-  $('mdlgmsg').textContent = k === 'shell' ? 'Hollows every solid inward. Edges choice picks which face is left open.' : 'Applies to every solid. Edges choice picks which edges.';
+  $('mlabel').textContent = k === 'fillet' ? 'Radius (mm)' : k === 'chamfer' ? 'Distance (mm)' : k === 'draft' ? 'Angle (°, positive leans the walls inward toward the top)' : 'Wall thickness (mm)';
+  $('mdlgmsg').textContent = k === 'shell' ? 'Hollows every solid inward. Edges choice picks which face is left open.' : k === 'draft' ? 'Tilts every flat side face of every solid by this angle. The bottom face of each solid stays where it is (neutral plane), so a positive angle leans the walls inward toward the top and a negative one outward. Curved side faces are left alone; the kernel fails above 50°.' : 'Applies to every solid. Edges choice picks which edges.';
   $('mdlg').classList.add('show');
 }
-$('fil').onclick = () => openMod('fillet'); $('cha').onclick = () => openMod('chamfer'); $('she').onclick = () => openMod('shell');
+$('fil').onclick = () => openMod('fillet'); $('cha').onclick = () => openMod('chamfer'); $('she').onclick = () => openMod('shell'); $('dra').onclick = () => openMod('draft');
 $('mcancel').onclick = () => { $('mdlg').classList.remove('show'); modKind = null; modEdit = null; };
 function editMod(i: number) {
   const f = features[i];
   if (f.kind === 'hole') { openHole(); const c = f.sketch[0] as Extract<Entity, { t: 'circle' }>; ($('hx') as HTMLInputElement).value = String(c.c.x); ($('hy') as HTMLInputElement).value = String(c.c.y); ($('hd') as HTMLInputElement).value = String(c.r * 2); ($('msize') as HTMLInputElement).value = String(f.depth); }
-  else { openMod(f.kind as 'fillet' | 'chamfer' | 'shell'); ($('msize') as HTMLInputElement).value = String(f.depth); ($('medges') as HTMLSelectElement).value = f.edges ?? 'all'; }
+  else { openMod(f.kind as 'fillet' | 'chamfer' | 'shell' | 'draft'); ($('msize') as HTMLInputElement).value = String(f.depth); if (f.kind !== 'draft') ($('medges') as HTMLSelectElement).value = f.edges ?? 'all'; }
   modEdit = i; msg(`Editing ${f.kind} ${i + 1}: change the values and press OK. Cancel keeps it as it was.`);
 }
 $('mok').onclick = async () => {
@@ -1216,8 +1216,9 @@ $('mok').onclick = async () => {
     msg(`Hole applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
   }
   const size = parseFloat(($('msize') as HTMLInputElement).value); const edges = ($('medges') as HTMLSelectElement).value as Feature['edges'];
-  if (!(size > 0)) { msg('Size must be greater than 0'); return; }
-  const f: Feature = { kind: modKind, depth: size, sketch: [], geo: new THREE.BufferGeometry(), edges };
+  if (modKind === 'draft') { if (!isFinite(size) || Math.abs(size) < 0.01 || Math.abs(size) > 50) { msg('Draft: the angle must be between -50 and 50 degrees (and not 0).'); return; } }
+  else if (!(size > 0)) { msg('Size must be greater than 0'); return; }
+  const f: Feature = { kind: modKind, depth: size, sketch: [], geo: new THREE.BufferGeometry(), ...(modKind === 'draft' ? {} : { edges }) };
   const ml = modEdit !== null ? features.map((x, k) => (k === modEdit ? f : x)) : [...features, f]; const msel = modEdit ?? ml.length - 1;
   if (!(await applyFeatures(ml))) return;
   sel = msel; modEdit = null; $('mdlg').classList.remove('show'); const k = modKind; modKind = null; rebuild(); tree(); refreshButtons();
