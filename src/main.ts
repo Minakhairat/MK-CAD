@@ -1449,6 +1449,44 @@ $('extrude').onclick = () => openDlg('extrude'); $('revolve').onclick = () => op
 { const lf = document.getElementById('loft'); if (lf) (lf as HTMLButtonElement).onclick = () => openDlg('loft'); }
 $('dcancel').onclick = () => { $('dlg').classList.remove('show'); dlgKind = null; if (editing !== null) { editing = null; pending = null; pendingSrc = null; } };
 function bbox(kind: string, geo: THREE.BufferGeometry) { const g = geo.clone(); if (kind === 'revolve') g.rotateX(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox!.clone(); g.dispose(); return b; }
+// ---- Box: a rectangular solid, built as a rectangle profile on the XY plane extruded up.
+let boxDlg: HTMLDivElement | null = null;
+function closeBox() { boxDlg?.remove(); boxDlg = null; }
+function openBox() {
+  closeBox();
+  if (editing !== null) { msg('Finish the feature you are editing before adding a Box.'); return; }
+  if (pending) { msg('A finished sketch is waiting for a feature. Use or cancel it before adding a Box.'); return; }
+  const d = document.createElement('div'); d.id = 'boxdlg';
+  d.style.cssText = 'position:fixed;left:50%;top:110px;transform:translateX(-50%);z-index:80;background:#f7f9fc;color:#1d2b3a;border:1px solid #34506f;border-radius:8px;padding:14px 16px;box-shadow:0 8px 28px #0006;font:13px system-ui,sans-serif;display:flex;flex-direction:column;gap:9px;min-width:290px';
+  d.innerHTML = '<b style="font-size:14px">Box</b>'
+    + '<label>Length X (mm)<input id="boxl" type="number" value="40" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '<label>Width Y (mm)<input id="boxw" type="number" value="30" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '<label>Height Z (mm)<input id="boxh" type="number" value="20" min="0.01" step="any" style="width:100%;box-sizing:border-box;margin-top:3px"></label>'
+    + '<div style="color:#44586d;font-size:12px;line-height:1.4">The box sits on the XY plane with one corner at the origin. It is a rectangle profile extruded up, so you can open it later with Edit Feature like any extrusion.</div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end"><button id="boxok" style="font-weight:600;padding:5px 16px">OK</button><button id="boxcancel" style="padding:5px 12px">Cancel</button></div>';
+  document.body.append(d); boxDlg = d;
+  const ok = document.getElementById('boxok') as HTMLButtonElement | null;
+  const ca = document.getElementById('boxcancel') as HTMLButtonElement | null;
+  if (ca) ca.onclick = () => { closeBox(); msg('Box cancelled. Nothing changed.'); };
+  if (ok) ok.onclick = () => { void commitBox(); };
+  (document.getElementById('boxl') as HTMLInputElement | null)?.focus();
+}
+async function commitBox() {
+  const L = parseFloat(($('boxl') as HTMLInputElement).value);
+  const W = parseFloat(($('boxw') as HTMLInputElement).value);
+  const H = parseFloat(($('boxh') as HTMLInputElement).value);
+  if (!Number.isFinite(L) || !(L > 0) || !Number.isFinite(W) || !(W > 0) || !Number.isFinite(H) || !(H > 0)) { msg('Box: length, width and height must all be greater than 0.'); return; }
+  if (L > 100000 || W > 100000 || H > 100000) { msg('Box: the limit is 100000 mm on each side.'); return; }
+  if (pending) { msg('A finished sketch is waiting for a feature. Use or cancel it before adding a Box.'); return; }
+  closeBox();
+  pending = [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: L, y: W } }];
+  pendingSrc = null; curPlane = 'XY'; curOrient = { r: 0, f: false }; curOff = 0;
+  const tpr = document.getElementById('tpr') as HTMLInputElement | null; if (tpr) tpr.checked = false;
+  dlgKind = 'extrude'; dlgDir = 'normal'; dlgOp = 'new';
+  ($('depth') as HTMLInputElement).value = String(H);
+  ($('dok') as HTMLButtonElement).click();
+}
+const boxBtn = document.getElementById('boxbtn'); if (boxBtn) (boxBtn as HTMLButtonElement).onclick = () => openBox();
 $('dok').onclick = async () => {
   if (!dlgKind || !pending) return;
   try {
