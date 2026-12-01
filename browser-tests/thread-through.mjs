@@ -62,18 +62,22 @@ ok('through-all gives exactly the same volume as the 10 mm hole', near(vThrough,
 
 // Thicken the plate after the fact: the through-all thread must follow it.
 const nodeBox = await p.evaluate(() => { const n = [...document.querySelectorAll('#tree .node')].find((x) => /^Extrusion1/.test(x.textContent.trim())); if (!n) return null; const r = n.getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; });
-if (nodeBox) { await p.mouse.click(nodeBox.x, nodeBox.y); await w(800); }
+if (nodeBox) { await p.evaluate(() => { const n = [...document.querySelectorAll('#tree .node')].find((x) => /^Extrusion1/.test(x.textContent.trim())); if (n) n.click(); }); await w(800); }
 await p.$eval('#editft', (e) => e.click()); await w(700);
-const editOpen = await p.$eval('#mdlg', (e) => e.classList.contains('show'));
+const editOpen = await p.$eval('#dlg', (e) => e.classList.contains('show'));
 console.log('edit dialog open', editOpen, 'depth field', editOpen ? await p.$eval('#depth', (e) => e.value) : 'n/a');
 let vThick, tr2;
 if (editOpen) {
+  const mEdit = await msg(), dEdit = await p.$eval('#depth', (e) => e.value);
+  console.log('edit message', mEdit.slice(0, 100), '| depth field', dEdit);
+  ok('Edit Feature says it is editing the extrusion, not the sketch', /Editing Extrusion 1/.test(mEdit), mEdit.slice(0, 100));
+  ok('the extrude dialog opens with the saved distance 10', dEdit === '10', dEdit);
   await p.$eval('#depth', (e, v) => (e.value = v), '20');
   await p.$eval('#dok', (e) => e.click()); await w(7000);
   vThick = await vol(); tr2 = await tree();
 } else {
-  // The tree-click edit path did not open the extrude dialog in this run, so thicken the part by reopening a saved
-  // 20 mm version of the same part instead, and say so.
+  ok('Edit Feature on Extrusion1 opens the extrude dialog, not the sketch editor', false, 'dialog did not open');
+  // Fall back to reopening a saved 20 mm version so the rest of the checks still run.
   const saved0 = JSON.parse(await p.evaluate(() => window.__cad.serialize()));
   saved0.features[0].depth = 20;
   await p.evaluate((t) => window.__cad.load(t), JSON.stringify(saved0)); await w(6000);
