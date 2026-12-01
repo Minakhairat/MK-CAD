@@ -261,3 +261,19 @@ holeRej('counterbore smaller than the hole', { htype: 'cbore', hd2: 8, hdep2: 3 
 holeRej('counterbore with no head depth', { htype: 'cbore', hd2: 20, hdep2: 0 }, /head depth/);
 holeRej('countersink at 200 deg', { htype: 'csink', hd2: 20, hang: 200 }, /between 10 and 180/);
 holeRej('with an unknown type', { htype: 'zzz' as any }, /must be simple, counterbore or countersink/);
+// Mirror: a copy reflected across a world plane, optionally keeping the original
+const mirB = (extra: Partial<Spec>) => buildBodies(R, [box20, { kind: 'mirror', sketch: [], depth: 0, ...extra }]);
+const m1 = mirB({ plane: 'XY' });
+near(m1.length, 2, 0, 'mirror XY keeps the original and adds one copy');
+near(V(m1), 16000, 1e-6, 'the mirrored copy has the same volume: 16000 in total');
+const m1b = (m1[1] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(m1b[1][2]) < 1e-6 && Math.abs(m1b[0][2] + 20) < 1e-6)) { console.error('FAIL mirror XY copy should sit below the plane', JSON.stringify(m1b)); process.exit(1); } console.log('ok the XY copy is reflected to z -20..0');
+const m2 = mirB({ plane: 'XY', off: 30 }); const m2b = (m2[1] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(m2b[0][2] - 40) < 1e-6 && Math.abs(m2b[1][2] - 60) < 1e-6)) { console.error('FAIL mirror XY at 30 should land at z 40..60', JSON.stringify(m2b)); process.exit(1); } console.log('ok mirror across XY at 30 lands at z 40..60');
+const m3 = mirB({ plane: 'YZ', off: 10 }); const m3b = (m3[1] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(m3b[0][0]) < 1e-6 && Math.abs(m3b[1][0] - 20) < 1e-6)) { console.error('FAIL mirror YZ at 10 should land at x 0..20', JSON.stringify(m3b)); process.exit(1); } console.log('ok mirror across YZ at 10 lands at x 0..20');
+const m4 = mirB({ plane: 'XZ', keep: false }); near(m4.length, 1, 0, 'keep:false drops the original');
+const m4b = (m4[0] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(m4b[0][1] + 20) < 1e-6 && Math.abs(m4b[1][1]) < 1e-6)) { console.error('FAIL mirror XZ copy should sit at y -20..0', JSON.stringify(m4b)); process.exit(1); } console.log('ok mirror across XZ with keep:false leaves only the copy at y -20..0');
+let mirNo = false; try { buildBodies(R, [{ kind: 'mirror', sketch: [], depth: 0, plane: 'XY' }]); } catch (e) { mirNo = /needs an existing solid/.test((e as Error).message); } if (!mirNo) { console.error('FAIL mirror without a body'); process.exit(1); } console.log('ok mirror without a body rejected');
+let mirBad = false; try { mirB({ plane: 'XY', off: NaN }); } catch (e) { mirBad = /plane offset must be a number/.test((e as Error).message); } if (!mirBad) { console.error('FAIL mirror with a bad offset'); process.exit(1); } console.log('ok mirror with a non-numeric offset rejected');
