@@ -163,3 +163,14 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(5, 5, 15, 15)], depth: 1, op: 'cut' }])), 12000 - 100, 0.01, 'the same cut without Through All removes only distance 1');
   for (const [nm, s] of [['join', tc({ op: 'join' })], ['asym', tc({ dir: 'asym', depth2: 2 })], ['revolve', tc({ kind: 'revolve' })]] as [string, Spec][]) { let t = false; try { buildBodies(R, [plate, s]); } catch { t = true; } if (!t) { console.error('FAIL through all must be rejected for ' + nm); process.exit(1); } console.log('ok through all rejected for ' + nm); }
 }
+// Coil: circle cross-section swept along a helix. Volume = pi r^2 x helix length.
+{ const circ = (cx: number, cy: number, r: number): Entity => ({ t: 'circle', c: { x: cx, y: cy }, r });
+  const cl = (o: Partial<Spec>): Spec => ({ kind: 'coil', sketch: [circ(10, 0, 1)], depth: 20, pitch: 5, ...o });
+  const lenOf = (Rr: number, p: number, H: number) => (H / p) * Math.sqrt((2 * Math.PI * Rr) ** 2 + p ** 2);
+  const b = buildBodies(R, [cl({})]); const bbx = (b[0] as any).boundingBox.bounds as number[][];
+  near(V(b), Math.PI * 1 * lenOf(10, 5, 20), 0.05, 'coil volume = pi r^2 x helix length (R 10, pitch 5, height 20, wire r 1)');
+  near(bbx[1][0], 11, 1e-3, 'coil outer radius 11'); near(bbx[0][2], -1, 0.01, 'coil starts about one wire radius below the start height'); near(bbx[1][2], 21, 0.01, 'coil ends about one wire radius above the height');
+  near(V(buildBodies(R, [cl({ sketch: [circ(15, 3, 2)], depth: 30, pitch: 10 })])), Math.PI * 4 * lenOf(15, 10, 30), 0.2, 'coil with R 15, wire r 2, pitch 10, height 30');
+  const raised = (buildBodies(R, [cl({ sketch: [circ(10, 7, 1)] })])[0] as any).boundingBox.bounds as number[][]; near(raised[0][2], 6, 0.01, 'start height 7 moves the coil up');
+  for (const [nm, s] of [['pitch 0', cl({ pitch: 0 })], ['no pitch', cl({ pitch: undefined })], ['height 0', cl({ depth: 0 })], ['pitch below wire diameter', cl({ pitch: 1.5 })], ['circle crossing the axis', cl({ sketch: [circ(0.5, 0, 1)] })], ['rectangle', cl({ sketch: [rect(5, 0, 7, 2)] })], ['join', cl({ op: 'join' })], ['too many turns', cl({ depth: 2000, pitch: 5 })]] as [string, Spec][]) { let t = false; try { buildBodies(R, [plate, s]); } catch { t = true; } if (!t) { console.error('FAIL coil must be rejected: ' + nm); process.exit(1); } console.log('ok coil rejected: ' + nm); }
+}
