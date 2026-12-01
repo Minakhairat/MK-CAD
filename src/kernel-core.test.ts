@@ -118,3 +118,25 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   const plateS: Spec = { kind: 'extrude', sketch: [{ t: 'rect', a: { x: -10, y: -10 }, b: { x: 10, y: 10 } }], depth: 5 };
   near(V(buildBodies(R, [plateS, sw([{ u: 0, w: 20 }], 'XY', { op: 'join' })])), 20 * 20 * 5 + Math.PI * 9 * 15, 0.01, 'sweep joined onto a plate: plate + the part of the pipe above it');
 }
+// Loft: two closed sections drawn in the same sketch axes, dz apart along the normal.
+{ const lf = (a: Entity[], b: Entity[], dz: number, extra: any = {}): Spec => ({ kind: 'loft', sketch: a, s2: b, depth: dz, ...extra });
+  const B = (s: Spec) => { const b = buildBodies(R, [s])[0]; return { v: R.measureVolume(b), bb: (b as any).boundingBox.bounds as number[][] }; };
+  const rr = B(lf([rect(0, 0, 20, 20)], [rect(5, 5, 15, 15)], 10));
+  near(rr.v, (10 / 3) * (400 + 100 + 200), 24, 'loft rect 20x20 -> rect 10x10 over 10 mm (frustum 2333.3)');
+  near(rr.bb[0][2], 0, 1e-6, 'loft: section 1 sits on the sketch plane (z min 0)');
+  near(rr.bb[1][2], 10, 1e-6, 'loft: section 2 sits at z 10');
+  near(rr.bb[0][0], 0, 1e-6, 'loft: bottom x min 0 (section 1 size kept)');
+  near(rr.bb[1][0], 20, 1e-6, 'loft: bottom x max 20');
+  const cc = B(lf([{ t: 'circle', c: { x: 0, y: 0 }, r: 5 }], [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], 10));
+  near(cc.v, (Math.PI * 10 / 3) * (25 + 100 + 50), 40, 'loft circle r5 -> r10 over 10 mm (frustum 1832.6)');
+  const rc = B(lf([rect(0, 0, 20, 20)], [{ t: 'circle', c: { x: 10, y: 10 }, r: 8 }], 12));
+  if (!(rc.v > 2500 && rc.v < 4000)) { console.error('FAIL loft rect -> circle volume', rc.v); process.exit(1); } console.log('ok loft rect 20x20 -> circle r8 over 12 mm, volume', rc.v.toFixed(3));
+  near(rc.bb[1][2], 12, 1e-6, 'loft rect -> circle: z max 12');
+  near(rc.bb[0][0], 0, 1e-6, 'loft rect -> circle: x min 0 from the rectangle');
+  const off = B(lf([rect(0, 0, 10, 10)], [rect(2, 2, 8, 8)], 6, { off: 10 }));
+  near(off.bb[0][2], 10, 1e-6, 'loft with offset 10: z min 10'); near(off.bb[1][2], 16, 1e-6, 'loft with offset 10: z max 16');
+  const xz = B(lf([rect(0, 0, 10, 10)], [rect(2, 2, 8, 8)], 6, { plane: 'XZ' }));
+  near(xz.bb[0][1], -6, 1e-6, 'loft on XZ runs to -Y: y min -6'); near(xz.bb[1][1], 0, 1e-6, 'loft on XZ: y max 0');
+  near(V(buildBodies(R, [plate, lf([rect(0, 0, 10, 10)], [rect(0, 0, 5, 5)], 10, { off: 10, op: 'join' })])), 12000 + (10 / 3) * (100 + 25 + 50), 20, 'loft joined on the plate top adds the frustum volume');
+  for (const [nm, s] of [['same offset', lf([rect(0, 0, 10, 10)], [rect(2, 2, 8, 8)], 0)], ['empty second sketch', lf([rect(0, 0, 10, 10)], [], 10)], ['open shape in the second sketch', lf([rect(0, 0, 10, 10)], [{ t: 'line', a: { x: 0, y: 0 }, b: { x: 5, y: 5 } }], 10)]] as [string, Spec][]) { let t = false; try { buildBodies(R, [s]); } catch { t = true; } if (!t) { console.error('FAIL loft rejects', nm); process.exit(1); } console.log('ok loft rejects', nm); }
+}
