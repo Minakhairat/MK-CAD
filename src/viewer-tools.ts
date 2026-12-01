@@ -9,6 +9,7 @@ export type ViewerDeps = {
   camera3: THREE.PerspectiveCamera;
   controls: OrbitControls;
   group: THREE.Group;
+  renderer: THREE.WebGLRenderer;
   msg: (t: string) => void;
   hasPart: () => boolean;
   isModel: () => boolean;
@@ -72,6 +73,35 @@ export function installViewerTools(d: ViewerDeps) {
     msg(`Measure: ${dd.toFixed(3)} mm apart. From ${fmt3(a)} to ${fmt3(b)} mm. X ${dx.toFixed(3)}, Y ${dy.toFixed(3)}, Z ${dz.toFixed(3)} mm.${s.snapped ? ' The second point snapped to a corner.' : ''}`);
   });
 
+  // ---------- Inspect: Section View ----------
+  // A horizontal cut at a Z you type, so you can see inside the part. It is a display-only clipping plane:
+  // the model, the numbers and the exported files never change.
+  let secOn = false;
+  const secPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0); // keeps what is below Z
+  const secZ = () => { const el = byId('secz') as HTMLInputElement | null; const v = el ? parseFloat(el.value) : NaN; return Number.isFinite(v) ? v : 0; };
+  const secMeshes = () => group.children.filter((o) => (o as THREE.Mesh).isMesh) as THREE.Mesh[];
+  const secApply = () => {
+    d.renderer.localClippingEnabled = secOn;
+    secPlane.constant = secZ();
+    for (const m of secMeshes()) {
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) {
+        const mm = mat as THREE.Material & { clippingPlanes?: THREE.Plane[] | null };
+        const want = secOn ? [secPlane] : null;
+        if (mm.clippingPlanes !== want) { mm.clippingPlanes = want; mm.needsUpdate = true; }
+      }
+    }
+  };
+  const sectionBtn = byId('section');
+  if (sectionBtn) sectionBtn.onclick = () => {
+    if (!d.hasPart()) { msg('Section View: there is no part yet. Make a feature first.'); return; }
+    secOn = !secOn; secApply();
+    sectionBtn.classList.toggle('on', secOn);
+    msg(secOn ? `Section View on: the view is cut at Z = ${secZ().toFixed(2)} mm and everything above it is hidden. Only the display changes; the model and the exported files are untouched.` : 'Section View off: the whole part is shown again.');
+  };
+  const secInput = byId('secz') as HTMLInputElement | null;
+  if (secInput) secInput.onchange = () => { secApply(); if (secOn) msg(`Section View: cut moved to Z = ${secZ().toFixed(2)} mm.`); };
+
   // ---------- Navigate: Orbit / Pan / Zoom drag modes, and Look At ----------
   type NavMode = 'orbit' | 'pan' | 'zoom';
   let navMode: NavMode = 'orbit';
@@ -109,6 +139,9 @@ export function installViewerTools(d: ViewerDeps) {
 
   return {
     setNav,
+    /** Called every frame by the render loop: keeps the cut applied to meshes rebuilt after a model change. */
+    tick: () => { if (secOn) secApply(); },
+    section: () => ({ on: secOn, z: secZ(), meshes: secMeshes().length, applied: secMeshes().filter((m) => { const mats = Array.isArray(m.material) ? m.material : [m.material]; return mats.every((x) => { const cp = (x as { clippingPlanes?: THREE.Plane[] | null }).clippingPlanes; return secOn ? (Array.isArray(cp) && cp.length === 1 && cp[0] === secPlane) : !cp || cp.length === 0; }); }).length, local: d.renderer.localClippingEnabled }),
     cam3: () => ({ p: camera3.position.toArray(), t: controls.target.toArray(), d: camera3.position.distanceTo(controls.target), up: camera3.up.toArray(), nav: navMode, left: controls.mouseButtons.LEFT, look: lookPick }),
     measure: () => ({ on: measOn, pts: measPts, last: lastMeasure }),
   };
