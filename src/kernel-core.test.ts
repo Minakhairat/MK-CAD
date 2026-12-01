@@ -234,3 +234,20 @@ cbRej('with a body number out of range', [cbA, cbB, { kind: 'combine', sketch: [
 cbRej('join on bodies that do not touch', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'join', tgt: 1, tool: 2 }], /must touch or overlap/);
 cbRej('subtract with no overlap', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'cut', tgt: 1, tool: 2 }], /does not overlap the target/);
 cbRej('intersect with no overlap', [cbA, cbFar, { kind: 'combine', sketch: [], depth: 0, op: 'intersect', tgt: 1, tool: 2 }], /result is empty/);
+// Pattern: rectangular (along X and Y) and circular (around Z)
+const patV = (extra: Partial<Spec>) => buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10 }, { kind: 'pattern', sketch: [], depth: 0, ...extra }]);
+near(patV({ pat: 'rect', pcn: 3, pcn2: 1, psp: 50 }).length, 3, 0, 'rectangular pattern 3 along X makes 3 solids');
+near(V(patV({ pat: 'rect', pcn: 3, pcn2: 1, psp: 50 })), 36000, 1e-6, 'three 12000 mm3 plates: 36000');
+near(V(patV({ pat: 'rect', pcn: 2, pcn2: 2, psp: 50, psp2: 40 })), 48000, 1e-6, '2 by 2 pattern of 12000 mm3 plates: 48000');
+const circP = buildBodies(R, [{ kind: 'extrude', sketch: [rect(40, 0, 60, 20)], depth: 10 }, { kind: 'pattern', sketch: [], depth: 0, pat: 'circ', pcn: 4, pang: 360 }]);
+near(circP.length, 4, 0, 'circular pattern 4 makes 4 solids');
+near(V(circP), 16000, 1e-6, 'four 4000 mm3 boxes around Z: 16000');
+const patB = (circP as any[])[1].boundingBox.bounds as number[][];
+if (!(Math.abs(patB[0][0] + 20) < 1e-6 && Math.abs(patB[1][1] - 60) < 1e-6)) { console.error('FAIL circular copy should sit at 90 degrees', JSON.stringify(patB)); process.exit(1); } console.log('ok the circular copy is rotated 90 degrees about Z');
+const patRej = (nm: string, extra: Partial<Spec>, re: RegExp) => { let hit = false; try { patV(extra); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL pattern ' + nm + ' should be rejected'); process.exit(1); } console.log('ok pattern ' + nm + ' rejected'); };
+patRej('with 1 by 1 copies', { pat: 'rect', pcn: 1, pcn2: 1 }, /2 copies or more/);
+patRej('with a fractional count', { pat: 'rect', pcn: 2.5 }, /whole numbers/);
+patRej('with more than 200 solids', { pat: 'rect', pcn: 50, pcn2: 50, psp: 50 }, /more than 200 solids/);
+patRej('circular with a zero angle', { pat: 'circ', pcn: 4, pang: 0 }, /total angle/);
+patRej('circular with one copy', { pat: 'circ', pcn: 1 }, /whole numbers/);
+let patNoBody = false; try { buildBodies(R, [{ kind: 'pattern', sketch: [], depth: 0, pat: 'rect' }]); } catch (e) { patNoBody = /needs an existing solid/.test((e as Error).message); } if (!patNoBody) { console.error('FAIL pattern without a body'); process.exit(1); } console.log('ok pattern without a body rejected');
