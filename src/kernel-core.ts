@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -157,6 +157,19 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       const out: Replicad.Shape3D[] = []; let changed = false;
       for (const b of bodies) { if (!touches(b, tools[0])) { out.push(b); continue; } let r = b; for (const t of tools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
+      bodies = out; return;
+    }
+    if (f.kind === 'mirror') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Mirror needs an existing solid.`);
+      const mpl = f.plane ?? 'XY', moff = f.off ?? 0;
+      if (!isFinite(moff) || Math.abs(moff) > 10000) throw new Error('Mirror: the plane offset must be a number between -10000 and 10000 mm.');
+      const out: Replicad.Shape3D[] = [];
+      for (const b of bodies) {
+        const m = (b as any).clone().mirror(mpl) as Replicad.Shape3D;
+        const moved = moff ? ((m as any).translate(...(mpl === 'XY' ? [0, 0, 2 * moff] : mpl === 'YZ' ? [2 * moff, 0, 0] : [0, -2 * moff, 0])) as Replicad.Shape3D) : m;
+        if (f.keep !== false) out.push(b);
+        out.push(moved);
+      }
       bodies = out; return;
     }
     if (f.kind === 'pattern') {
