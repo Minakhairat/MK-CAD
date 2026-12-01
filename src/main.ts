@@ -884,6 +884,16 @@ function addWorkRefs() {
     m.position.set(a.x, a.y, a.z); m.userData.wax = true; group.add(m);
   });
   workPoints.forEach((q) => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.5), new THREE.MeshBasicMaterial({ color: 0xe8a33a })); m.position.set(q.x, q.y, q.z); m.userData.wpt = true; group.add(m); });
+  ucsList.forEach((u) => {
+    const L = 12;
+    const arms: [number, number, number, number][] = [[L, 0, 0, 0xd32f2f], [0, L, 0, 0x2e7d32], [0, 0, L, 0x1565c0]];
+    arms.forEach(([dx, dy, dz, c]) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, L, 8), new THREE.MeshBasicMaterial({ color: c }));
+      if (dx) m.rotation.z = Math.PI / 2; else if (dz) m.rotation.x = Math.PI / 2;
+      m.position.set(u.x + dx / 2, u.y + dy / 2, u.z + dz / 2); m.userData.ucs = true; group.add(m);
+    });
+    const o = new THREE.Mesh(new THREE.SphereGeometry(1.3, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffb300 })); o.position.set(u.x, u.y, u.z); o.userData.ucs = true; group.add(o);
+  });
 }
 function rebuild() {
   group.clear();
@@ -962,6 +972,7 @@ function tree() {
   }
   if (workAxes.length) { node(`Work Axes(${workAxes.length})`, 2, 'o'); workAxes.forEach((a) => node(`${a.n}  (along ${a.d} through ${a.x}, ${a.y}, ${a.z})`, 3, 'o')); }
   if (workPoints.length) { node(`Work Points(${workPoints.length})`, 2, 'o'); workPoints.forEach((q) => node(`${q.n}  (${q.x}, ${q.y}, ${q.z})`, 3, 'o')); }
+  if (ucsList.length) { node(`UCS(${ucsList.length})`, 2, 'o'); ucsList.forEach((u) => node(`${u.n}  (origin ${u.x}, ${u.y}, ${u.z})`, 3, 'o')); }
   features.forEach((f, i) => {
     if (f.kind === 'hole') { const c = f.sketch[0] as any; node(`Hole${i + 1}  (${f.htype === 'cbore' ? `counterbore Ø${(f.hd2 ?? 0).toFixed(2)} × ${f.hdep2 ?? 0} deep, ` : f.htype === 'csink' ? `countersink Ø${(f.hd2 ?? 0).toFixed(2)} at ${f.hang ?? 90}°, ` : ''}Ø${(2 * c.r).toFixed(2)} mm at ${c.c.x}, ${c.c.y}; ${f.depth > 0 ? f.depth + ' mm deep' : 'through all'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
     if (f.kind === 'import') { node(`Import${i + 1}  (${f.iname ?? 'STEP part'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }); return; }
@@ -1182,44 +1193,49 @@ $('ppwpsave').onclick = () => {
 };
 /** A named work axis (along a world axis through a point) and a named work point. Both are saved, listed and drawn. */
 type WorkAxis = { n: string; d: 'X' | 'Y' | 'Z'; x: number; y: number; z: number };
+/** A named user coordinate system: an origin drawn with its three world-aligned axes. Saved, listed and drawn. No feature consumes it yet. */
+type Ucs = { n: string; x: number; y: number; z: number };
 type WorkPoint = { n: string; x: number; y: number; z: number };
-let workAxes: WorkAxis[] = []; let workPoints: WorkPoint[] = [];
-let waMode: 'axis' | 'point' = 'axis';
+let workAxes: WorkAxis[] = []; let workPoints: WorkPoint[] = []; let ucsList: Ucs[] = [];
+let waMode: 'axis' | 'point' | 'ucs' = 'axis';
 const waNum = (id: string) => { const v = parseFloat((document.getElementById(id) as HTMLInputElement).value); return isFinite(v) && Math.abs(v) <= 100000 ? Math.round(v * 1e6) / 1e6 : NaN; };
 function renderWA(): void {
   const box = document.getElementById('walist'); if (!box) return; box.textContent = '';
-  const list: { n: string }[] = waMode === 'axis' ? workAxes : workPoints;
-  if (!list.length) { box.textContent = waMode === 'axis' ? 'No work axes saved yet.' : 'No work points saved yet.'; return; }
-  const head = document.createElement('div'); head.textContent = waMode === 'axis' ? 'Saved work axes' : 'Saved work points'; box.append(head);
+  const list: { n: string }[] = waMode === 'axis' ? workAxes : waMode === 'point' ? workPoints : ucsList;
+  if (!list.length) { box.textContent = waMode === 'axis' ? 'No work axes saved yet.' : waMode === 'point' ? 'No work points saved yet.' : 'No UCS saved yet.'; return; }
+  const head = document.createElement('div'); head.textContent = waMode === 'axis' ? 'Saved work axes' : waMode === 'point' ? 'Saved work points' : 'Saved UCS'; box.append(head);
   list.forEach((q, i) => {
     const row = document.createElement('div'); row.style.display = 'flex'; row.style.gap = '4px'; row.style.alignItems = 'center';
     const b = document.createElement('button'); b.style.flex = '1'; b.textContent = waMode === 'axis' ? `${q.n} (along ${(q as WorkAxis).d} through ${(q as WorkAxis).x}, ${(q as WorkAxis).y}, ${(q as WorkAxis).z})` : `${q.n} (${(q as WorkPoint).x}, ${(q as WorkPoint).y}, ${(q as WorkPoint).z})`;
     const d = document.createElement('button'); d.textContent = 'x'; d.className = 'x'; d.title = 'Delete';
-    d.onclick = () => { if (waMode === 'axis') workAxes = workAxes.filter((_, j) => j !== i); else workPoints = workPoints.filter((_, j) => j !== i); renderWA(); tree(); rebuild(); msg(`Work ${waMode} "${q.n}" deleted.`); };
+    d.onclick = () => { if (waMode === 'axis') workAxes = workAxes.filter((_, j) => j !== i); else if (waMode === 'point') workPoints = workPoints.filter((_, j) => j !== i); else ucsList = ucsList.filter((_, j) => j !== i); renderWA(); tree(); rebuild(); msg(`${waMode === 'ucs' ? 'UCS' : 'Work ' + waMode} "${q.n}" deleted.`); };
     row.append(b, d); box.append(row);
   });
 }
-const openWA = (m: 'axis' | 'point') => {
-  waMode = m; const t = document.getElementById('wat'); if (t) t.textContent = m === 'axis' ? 'Work Axis' : 'Work Point';
+const openWA = (m: 'axis' | 'point' | 'ucs') => {
+  waMode = m; const t = document.getElementById('wat'); if (t) t.textContent = m === 'axis' ? 'Work Axis' : m === 'point' ? 'Work Point' : 'UCS';
   const dr = document.getElementById('wadirrow'); if (dr) dr.style.display = m === 'axis' ? '' : 'none';
-  const lb = document.getElementById('walbl'); if (lb) lb.textContent = m === 'axis' ? 'Through X, Y, Z (mm)' : 'X, Y, Z (mm)';
+  const lb = document.getElementById('walbl'); if (lb) lb.textContent = m === 'axis' ? 'Through X, Y, Z (mm)' : m === 'ucs' ? 'Origin X, Y, Z (mm)' : 'X, Y, Z (mm)';
   (document.getElementById('waname') as HTMLInputElement).value = '';
   renderWA(); document.getElementById('wadlg')!.classList.add('show');
-  msg(m === 'axis' ? 'Work Axis: type a name, pick X, Y or Z, and the point it passes through, then OK.' : 'Work Point: type a name and its X, Y, Z, then OK.');
+  msg(m === 'axis' ? 'Work Axis: type a name, pick X, Y or Z, and the point it passes through, then OK.' : m === 'point' ? 'Work Point: type a name and its X, Y, Z, then OK.' : 'UCS: type a name and the origin X, Y, Z, then OK. Its X, Y and Z axes follow the world axes.');
 };
 $('axs').onclick = () => openWA('axis');
 $('pt').onclick = () => openWA('point');
+$('ucs').onclick = () => openWA('ucs');
 $('wacancel').onclick = () => document.getElementById('wadlg')!.classList.remove('show');
 $('waok').onclick = () => {
   const nm = (document.getElementById('waname') as HTMLInputElement).value.trim();
   if (!nm || nm.length > 40) { msg(`Type a work ${waMode} name (1 to 40 characters).`); return; }
-  const list: { n: string }[] = waMode === 'axis' ? workAxes : workPoints;
-  if (list.some((q) => q.n === nm)) { msg(`A work ${waMode} named "${nm}" already exists.`); return; }
-  if (list.length >= 50) { msg(`At most 50 work ${waMode}s.`); return; }
+  const list: { n: string }[] = waMode === 'axis' ? workAxes : waMode === 'point' ? workPoints : ucsList;
+  const kindLabel = waMode === 'axis' ? 'work axis' : waMode === 'point' ? 'work point' : 'UCS';
+  if (list.some((q) => q.n === nm)) { msg(`A ${kindLabel} named "${nm}" already exists.`); return; }
+  if (list.length >= 50) { msg(`At most 50 ${kindLabel}s.`); return; }
   const x = waNum('wax'), y = waNum('way'), z = waNum('waz');
-  if (!isFinite(x) || !isFinite(y) || !isFinite(z)) { msg(`Type ${waMode === 'axis' ? 'the point the axis passes through' : 'the point position'} as numbers between -100000 and 100000 mm.`); return; }
+  if (!isFinite(x) || !isFinite(y) || !isFinite(z)) { msg(`Type ${waMode === 'axis' ? 'the point the axis passes through' : waMode === 'ucs' ? 'the UCS origin' : 'the point position'} as numbers between -100000 and 100000 mm.`); return; }
   if (waMode === 'axis') { const d = (document.getElementById('wadir') as HTMLSelectElement).value as 'X' | 'Y' | 'Z'; workAxes.push({ n: nm, d, x, y, z }); msg(`Work Axis "${nm}" saved (along ${d} through ${x}, ${y}, ${z}). It is drawn in the 3D view and stored in the file. No feature uses a work axis yet.`); }
-  else { workPoints.push({ n: nm, x, y, z }); msg(`Work Point "${nm}" saved at ${x}, ${y}, ${z}. It is drawn in the 3D view and stored in the file. No feature uses a work point yet.`); }
+  else if (waMode === 'point') { workPoints.push({ n: nm, x, y, z }); msg(`Work Point "${nm}" saved at ${x}, ${y}, ${z}. It is drawn in the 3D view and stored in the file. No feature uses a work point yet.`); }
+  else { ucsList.push({ n: nm, x, y, z }); msg(`UCS "${nm}" saved with its origin at ${x}, ${y}, ${z}. Its three axes are drawn in the 3D view and it is stored in the file. No feature uses a UCS yet.`); }
   (document.getElementById('waname') as HTMLInputElement).value = ''; renderWA(); tree(); rebuild();
 };
 /** Work Plane mode of the plane dialog: the same dialog makes a named Work Plane instead of starting a sketch. */
@@ -1732,7 +1748,7 @@ $('bt').onclick = () => $('browser').classList.toggle('open');
 /** The sketch being drawn right now, so Save and the autosave keep it. A new sketch is stored as the pending sketch; the edit of an existing Sketch feature is stored as an optional 'draft'. */
 const liveSketch = () => { if (mode !== 'sketch' || !sketch.length) return null; let src: SketchSrc | null = null; try { src = snapshotSrc(); } catch { src = null; } return { ents: clone(sketch), src }; };
 const serialize = () => { const live = liveSketch(); const liveNew = live && editing === null ? live : null; const draft = live && editing !== null ? { i: editing, sketch: live.ents, ...(live.src ? { src: live.src } : {}) } : null; const pend = liveNew ? liveNew.ents : pending; const pSrc = liveNew ? liveNew.src : pendingSrc; return serialize0(pend, pSrc, draft); };
-const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.epick && f.epick.length ? { epick: f.epick } : {}), ...(f.fpick && f.fpick.length ? { fpick: f.fpick } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && (f.plane !== 'XY' || f.kind === 'split' || f.kind === 'mirror') ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}), ...(f.kind === 'sweep' && f.path ? { path: f.path } : {}), ...(f.kind === 'loft' && f.s2 ? { s2: f.s2 } : {}), ...(f.depth2 ? { depth2: f.depth2 } : {}), ...(f.thru ? { thru: true } : {}), ...((f.kind === 'coil' || f.kind === 'thread') && f.pitch ? { pitch: f.pitch } : {}), ...(f.taper ? { taper: f.taper } : {}), ...(f.side ? { side: f.side } : {}), ...(f.kind === 'combine' && f.tgt ? { tgt: f.tgt } : {}), ...(f.kind === 'combine' && f.tool ? { tool: f.tool } : {}), ...(f.kind === 'pattern' && f.pat ? { pat: f.pat } : {}), ...(f.kind === 'pattern' && f.pcn ? { pcn: f.pcn } : {}), ...(f.kind === 'pattern' && f.pcn2 ? { pcn2: f.pcn2 } : {}), ...(f.kind === 'pattern' && f.psp ? { psp: f.psp } : {}), ...(f.kind === 'pattern' && f.psp2 ? { psp2: f.psp2 } : {}), ...(f.kind === 'pattern' && f.pang ? { pang: f.pang } : {}), ...(f.kind === 'extrude' && f.dir === 'to' && f.to != null ? { to: f.to } : {}), ...(f.kind === 'rib' && f.rw ? { rw: f.rw } : {}), ...(f.kind === 'direct' && f.mv ? { mv: f.mv } : {}), ...(f.kind === 'mirror' && f.keep === false ? { keep: false } : {}), ...(f.kind === 'import' && f.step ? { step: f.step } : {}), ...(f.kind === 'import' && f.iname ? { iname: f.iname } : {}), ...(f.kind === 'hole' && f.htype && f.htype !== 'simple' ? { htype: f.htype, hd2: f.hd2 } : {}), ...(f.kind === 'hole' && f.htype === 'cbore' && f.hdep2 ? { hdep2: f.hdep2 } : {}), ...(f.kind === 'hole' && f.htype === 'csink' && f.hang ? { hang: f.hang } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}), ...(workAxes.length ? { wax: workAxes } : {}), ...(workPoints.length ? { wpt: workPoints } : {}), ...(gparams.length ? { gp: gparams } : {}) });
+const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.epick && f.epick.length ? { epick: f.epick } : {}), ...(f.fpick && f.fpick.length ? { fpick: f.fpick } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && (f.plane !== 'XY' || f.kind === 'split' || f.kind === 'mirror') ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}), ...(f.kind === 'sweep' && f.path ? { path: f.path } : {}), ...(f.kind === 'loft' && f.s2 ? { s2: f.s2 } : {}), ...(f.depth2 ? { depth2: f.depth2 } : {}), ...(f.thru ? { thru: true } : {}), ...((f.kind === 'coil' || f.kind === 'thread') && f.pitch ? { pitch: f.pitch } : {}), ...(f.taper ? { taper: f.taper } : {}), ...(f.side ? { side: f.side } : {}), ...(f.kind === 'combine' && f.tgt ? { tgt: f.tgt } : {}), ...(f.kind === 'combine' && f.tool ? { tool: f.tool } : {}), ...(f.kind === 'pattern' && f.pat ? { pat: f.pat } : {}), ...(f.kind === 'pattern' && f.pcn ? { pcn: f.pcn } : {}), ...(f.kind === 'pattern' && f.pcn2 ? { pcn2: f.pcn2 } : {}), ...(f.kind === 'pattern' && f.psp ? { psp: f.psp } : {}), ...(f.kind === 'pattern' && f.psp2 ? { psp2: f.psp2 } : {}), ...(f.kind === 'pattern' && f.pang ? { pang: f.pang } : {}), ...(f.kind === 'extrude' && f.dir === 'to' && f.to != null ? { to: f.to } : {}), ...(f.kind === 'rib' && f.rw ? { rw: f.rw } : {}), ...(f.kind === 'direct' && f.mv ? { mv: f.mv } : {}), ...(f.kind === 'mirror' && f.keep === false ? { keep: false } : {}), ...(f.kind === 'import' && f.step ? { step: f.step } : {}), ...(f.kind === 'import' && f.iname ? { iname: f.iname } : {}), ...(f.kind === 'hole' && f.htype && f.htype !== 'simple' ? { htype: f.htype, hd2: f.hd2 } : {}), ...(f.kind === 'hole' && f.htype === 'cbore' && f.hdep2 ? { hdep2: f.hdep2 } : {}), ...(f.kind === 'hole' && f.htype === 'csink' && f.hang ? { hang: f.hang } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}), ...(workAxes.length ? { wax: workAxes } : {}), ...(workPoints.length ? { wpt: workPoints } : {}), ...(ucsList.length ? { wcs: ucsList } : {}), ...(gparams.length ? { gp: gparams } : {}) });
 async function load(text: string) {
   let d: any;
   try { d = JSON.parse(text); if (!d || !Array.isArray(d.features)) throw new Error('bad'); } catch { msg('Open failed: this is not a valid MK CAD file. The current model was kept.'); return; }
@@ -1753,6 +1769,7 @@ async function load(text: string) {
   workPlanes = Array.isArray(d.wps) ? d.wps.filter((w: any) => w && typeof w.n === 'string' && ['XY', 'XZ', 'YZ'].includes(w.p) && typeof w.o === 'number' && isFinite(w.o)).slice(0, 50).map((w: any) => ({ n: String(w.n).slice(0, 40), p: w.p, o: w.o, r: [0, 1, 2, 3].includes(w.r) ? w.r : 0, f: !!w.f })) : [];
   workAxes = Array.isArray(d.wax) ? d.wax.filter((a: any) => a && typeof a.n === 'string' && ['X', 'Y', 'Z'].includes(a.d) && [a.x, a.y, a.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((a: any) => ({ n: String(a.n).slice(0, 40), d: a.d, x: a.x, y: a.y, z: a.z })) : [];
   workPoints = Array.isArray(d.wpt) ? d.wpt.filter((q: any) => q && typeof q.n === 'string' && [q.x, q.y, q.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((q: any) => ({ n: String(q.n).slice(0, 40), x: q.x, y: q.y, z: q.z })) : [];
+  ucsList = Array.isArray(d.wcs) ? d.wcs.filter((u: any) => u && typeof u.n === 'string' && [u.x, u.y, u.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((u: any) => ({ n: String(u.n).slice(0, 40), x: u.x, y: u.y, z: u.z })) : [];
   gparams = []; if (Array.isArray(d.gp)) { const g = d.gp.filter((q: any) => q && typeof q.name === 'string' && typeof q.expr === 'string').slice(0, 50).map((q: any) => ({ name: q.name, expr: q.expr })); try { resolveParams(g); gparams = g; } catch { gparams = []; } }
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
   curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
@@ -1768,6 +1785,7 @@ async function load(text: string) {
 (window as any).__cad.wpShown = () => ({ shown: showWPs, meshes: group.children.filter((c) => c.userData.wp).length });
 (window as any).__cad.workAxes = () => workAxes.map((a) => ({ ...a }));
 (window as any).__cad.workPoints = () => workPoints.map((q) => ({ ...q }));
+(window as any).__cad.ucs = () => ucsList.map((u) => ({ ...u }));
 (window as any).__cad.wfDrawn = () => ({ axes: group.children.filter((c) => c.userData.wax).length, points: group.children.filter((c) => c.userData.wpt).length });
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
