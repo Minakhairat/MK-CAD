@@ -88,4 +88,23 @@ ok('the dimensioned circle still has r8', near(C[0].r, 8, 1e-6));
 ok('the free circle took r8', near(C[1].r, 8, 1e-6));
 ok('the status line says the typed radius was kept', /keeps its typed radius/.test(await txt('msg')));
 
+// 6. the DOF readout counts a typed length, so it matches what the solver holds
+const dof = async () => p.evaluate(() => window.__cad.lineDofNow());
+await fresh();
+await p.click('[data-tool="line"]'); await click(0, 0); await click(40, 0); await w(250); await p.keyboard.press('Escape'); await w(1400);
+console.log('one free line |', await dof());
+ok('one free line is 4 DOF', /^Lines: 4 DOF/.test(await dof()));
+await dimAt(20, 0); await typeVal(20); await w(1200);
+console.log('one line with a typed length |', await dof());
+ok('a typed length takes one DOF off the readout', /^Lines: 3 DOF/.test(await dof()));
+await fresh();
+await p.click('[data-tool="line"]'); await click(0, 0); await click(40, 0); await w(250); await p.keyboard.press('Escape');
+await p.click('[data-tool="line"]'); await click(0, 10); await click(30, 10); await w(250); await p.keyboard.press('Escape'); await w(1400);
+ok('two free lines are 8 DOF', /^Lines: 8 DOF/.test(await dof()));
+await dimAt(20, 0); await typeVal(20); await w(1200);
+ok('one typed length on two lines leaves 7 DOF', /^Lines: 7 DOF/.test(await dof()));
+await p.click('[data-tool="ceq"]'); await w(200); await click(10, 0); await click(15, 10); await w(2400);
+console.log('after Equal with a typed length |', await dof());
+ok('Equal takes one more DOF off: 6 left', /^Lines: 6 DOF/.test(await dof()));
+
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
