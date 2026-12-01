@@ -4,10 +4,10 @@ import { Entity, outline, inside, splineBeziers } from './geometry';
 
 export type Op = 'new' | 'join' | 'cut' | 'intersect';
 export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
-export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
+export type Edges = 'all' | 'vertical' | 'top' | 'bottom' | 'picked';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -354,16 +354,23 @@ let planeAt: (z: number) => unknown = () => null;
 let mkPlane: (name: string, off: number) => unknown = () => null;
 let isValidSolid: (s: Replicad.Shape3D) => boolean = () => true;
 const T = 1e-6;
-/** Fillet / chamfer / shell one body. Edge sets: all edges, vertical (Z) edges, or the edges on the top or bottom face plane. */
+/** The straight edges of a body that the picked world points sit on, so a picked edge can be handed to the kernel. */
+function edgesNear(b: Replicad.Shape3D, picks: number[][]): any[] {
+  const dist = (e: any, p: number[]) => { const a = e.startPoint, c = e.endPoint; const L2 = (c.x - a.x) ** 2 + (c.y - a.y) ** 2 + (c.z - a.z) ** 2; if (!(L2 > 1e-12)) return 1e9; let t = ((p[0] - a.x) * (c.x - a.x) + (p[1] - a.y) * (c.y - a.y) + (p[2] - a.z) * (c.z - a.z)) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(a.x + t * (c.x - a.x) - p[0], a.y + t * (c.y - a.y) - p[1], a.z + t * (c.z - a.z) - p[2]); };
+  return (b.edges as any[]).filter((e) => e.geomType === 'LINE' && picks.some((p) => dist(e, p) < 0.4));
+}
+/** Fillet / chamfer / shell one body. Edge sets: all edges, vertical (Z) edges, the edges on the top or bottom face plane, or the edges picked in the 3D view. */
 function modify(b: Replicad.Shape3D, f: Spec, nm: string): Replicad.Shape3D {
   if (f.kind === 'draft') return draftBody(b, f);
   const [lo, hi] = bb(b); const z = f.edges === 'bottom' ? lo[2] : hi[2]; const k = f.edges ?? 'all';
-  const sel = k === 'all' ? undefined : (e: any) => (k === 'vertical' ? e.inDirection('Z') : e.inPlane('XY', z));
+  const picks = f.epick ?? [];
+  if (k === 'picked' && !picks.length) throw new Error(`${nm}: no edge was picked in the 3D view. Click the edges first, or choose another Edges option.`);
+  const sel = k === 'picked' ? (fr: any) => fr.inList(edgesNear(b, picks)) : k === 'all' ? undefined : (e: any) => (k === 'vertical' ? e.inDirection('Z') : e.inPlane('XY', z));
   const v0 = measure(b);
   const out = (() => { try {
     if (f.kind === 'shell') return (b as any).shell(f.depth, (fc: any) => fc.inPlane('XY', k === 'bottom' ? lo[2] : hi[2])) as Replicad.Shape3D;
     return (f.kind === 'fillet' ? (b as any).fillet(f.depth, sel) : (b as any).chamfer(f.depth, sel)) as Replicad.Shape3D;
-  } catch (e) { throw new Error(`${nm} failed: the size is too large for this shape, or the selected edges do not exist.`); } })();
+  } catch (e) { const em = String((e as Error)?.message ?? ''); if (/no edge was selected/.test(em)) throw new Error(`${nm}: none of the picked points landed on an edge of this shape. Pick the edges again on the current model.`); throw new Error(`${nm} failed: the size is too large for this shape, or the selected edges do not exist.`); } })();
   if (f.kind === 'shell' && !(measure(out) < v0)) throw new Error('Shell did not remove material, so it was rejected.');
   if (!isValidSolid(out)) throw new Error(`${nm} produced a geometry the kernel reports as invalid (OpenCascade BRepCheck), so it was rejected. Try a different size or edges, or apply it before other features.`);
   if (!(Math.abs(measure(out) - v0) > 1e-6)) throw new Error(`${nm} had no effect on this shape (the geometry kernel could not apply it here). Try different edges or size.`);
