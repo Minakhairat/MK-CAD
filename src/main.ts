@@ -759,7 +759,33 @@ const camera3 = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
 camera3.up.set(0, 0, 1);
 const controls = new OrbitControls(camera3, v3);
 scene.add(new THREE.AmbientLight(0xffffff, 0.75)); const dl = new THREE.DirectionalLight(0xffffff, 1.1); dl.position.set(50, -80, 100); scene.add(dl);
-const gridH = new THREE.GridHelper(200, 20, 0x7f93b5, 0xaebfda); gridH.rotateX(Math.PI / 2); scene.add(gridH);
+// Ground grid and X/Y axes. Both follow the camera so a part built far from the origin is never off the lines.
+let gridH: THREE.GridHelper | null = null; let gridKey = ''; let axisHalf = 0;
+const axisX = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xb03030 }));
+const axisY = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x2f8f4a }));
+axisX.frustumCulled = false; axisY.frustumCulled = false; axisX.renderOrder = 2; axisY.renderOrder = 2;
+scene.add(axisX, axisY);
+function updateAxes() {
+  const d = camera3.position.distanceTo(controls.target) || 100;
+  axisHalf = d * 8 + 200;
+  const t = Math.max(0.25, axisHalf / 900);
+  axisX.scale.set(2 * axisHalf, t, t); axisX.position.set(0, 0, t / 2 + 0.02);
+  axisY.scale.set(t, 2 * axisHalf, t); axisY.position.set(0, 0, t / 2 + 0.02);
+}
+function updateGrid() {
+  const d = camera3.position.distanceTo(controls.target) || 100;
+  const want = Math.max(200, d * 5);
+  const step = [1, 5, 10, 50, 100, 500, 1000, 5000].find((v) => want / v <= 40) ?? 5000;
+  const cx = Math.round(controls.target.x / step) * step, cy = Math.round(controls.target.y / step) * step;
+  const key = `${step}:${cx}:${cy}`;
+  if (key === gridKey) return;
+  gridKey = key;
+  if (gridH) { scene.remove(gridH); gridH.geometry.dispose(); (gridH.material as THREE.Material).dispose(); }
+  gridH = new THREE.GridHelper(step * 40, 40, 0x7f93b5, 0xaebfda);
+  gridH.rotateX(Math.PI / 2);
+  gridH.position.set(cx, cy, 0);
+  scene.add(gridH);
+}
 const group = new THREE.Group(); scene.add(group);
 let shown: KBody[] | null = null; // kernel result (Join/Cut/Intersect); null = draw each feature
 const isMod = (k: string) => k === 'hole' || k === 'fillet' || k === 'chamfer' || k === 'shell' || k === 'draft' || k === 'split' || k === 'combine' || k === 'pattern' || k === 'mirror' || k === 'thicken' || k === 'rib';
@@ -819,7 +845,7 @@ function setView(v: string) {
   const [x, y, z] = dir[v] ?? dir.home; const n = new THREE.Vector3(x, y, z).normalize();
   controls.target.copy(c); camera3.position.copy(c).addScaledVector(n, d); camera3.near = d / 100; camera3.far = d * 10; camera3.updateProjectionMatrix(); controls.update();
 }
-(function loop() { requestAnimationFrame(loop); if (mode === 'model') { controls.update(); renderer.render(scene, camera3); } })();
+(function loop() { requestAnimationFrame(loop); if (mode === 'model') { controls.update(); updateAxes(); updateGrid(); renderer.render(scene, camera3); } })();
 function resize() {
   const r0 = $('gfx').getBoundingClientRect(); if (!r0.width) return; const r = { width: r0.width, height: r0.height - 22 };
   for (const c of [sk, v3]) { c.width = r.width * devicePixelRatio; c.height = r.height * devicePixelRatio; }
@@ -1434,6 +1460,7 @@ async function load(text: string) {
 }
 (window as any).__cad = { faceAt: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => faceFromRay(new THREE.Raycaster(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize())), lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
+(window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
