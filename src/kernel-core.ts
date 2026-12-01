@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -142,6 +142,26 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       const out: Replicad.Shape3D[] = []; let changed = false;
       for (const b of bodies) { if (!touches(b, cyl)) { out.push(b); continue; } const r = b.cut(cyl); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
+      bodies = out; return;
+    }
+    if (f.kind === 'pattern') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Pattern needs an existing solid.`);
+      const pat = f.pat ?? 'rect';
+      const whole = (v: number | undefined, d: number, lo: number, hi: number) => { const n = v ?? d; if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`Pattern: the counts must be whole numbers from ${lo} to ${hi}.`); return n; };
+      const out: Replicad.Shape3D[] = [];
+      if (pat === 'rect') {
+        const nx = whole(f.pcn, 2, 1, 50), ny = whole(f.pcn2, 1, 1, 50), dx = f.psp ?? 0, dy = f.psp2 ?? 0;
+        if (!isFinite(dx) || !isFinite(dy)) throw new Error('Pattern: the spacing must be a number.');
+        if (nx === 1 && ny === 1) throw new Error('Pattern: at least one direction needs 2 copies or more.');
+        if (nx * ny * bodies.length > 200) throw new Error('Pattern: that would make more than 200 solids.');
+        for (const b of bodies) for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) out.push(ix === 0 && iy === 0 ? b : ((b as any).clone().translate(ix * dx, iy * dy, 0) as Replicad.Shape3D));
+        bodies = out; return;
+      }
+      if (pat !== 'circ') throw new Error('Pattern: the type must be rectangular or circular.');
+      const n = whole(f.pcn, 4, 2, 100), ang = f.pang ?? 360;
+      if (!isFinite(ang) || ang === 0 || Math.abs(ang) > 360) throw new Error('Pattern: the total angle must be a number between -360 and 360, and not 0.');
+      if (n * bodies.length > 200) throw new Error('Pattern: that would make more than 200 solids.');
+      for (const b of bodies) for (let k = 0; k < n; k++) out.push(k === 0 ? b : ((b as any).clone().rotate((k * ang) / n, [0, 0, 0], [0, 0, 1]) as Replicad.Shape3D));
       bodies = out; return;
     }
     if (f.kind === 'combine') {
