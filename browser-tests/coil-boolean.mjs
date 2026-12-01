@@ -33,7 +33,12 @@ ok('Coil hides the Boolean row', (await show('oprow')) === 'none');
 const note = await p.$eval('#coilnote', (e) => ({ display: getComputedStyle(e).display, text: e.textContent }));
 ok('Coil shows the honest note instead', note.display !== 'none' && /New Solid only/.test(note.text) && /not built yet/.test(note.text), JSON.stringify(note).slice(0, 200));
 await p.$eval('#dcancel', (e) => e && e.click()); await w(300);
+// Sweep takes its direction from the path, so it must not offer Direction buttons that do nothing.
+await p.$eval('#sweep', (e) => e.click()); await w(400);
+ok('Sweep hides the Direction row', (await show('dirrow')) === 'none');
+await p.$eval('#dcancel', (e) => e && e.click()); await w(300);
 await p.$eval('#extrude', (e) => e.click()); await w(400);
+ok('Extrude still shows the Direction row', (await show('dirrow')) !== 'none');
 ok('the Boolean row comes back when the dialog returns to Extrude', (await show('oprow')) !== 'none' && (await show('coilnote')) === 'none');
 await p.screenshot({ path: '/downloads/coil-boolean.png' });
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
