@@ -69,5 +69,22 @@ const sk2 = await p.evaluate(() => window.__cad.sketchNow());
 console.log('sketch entities', JSON.stringify(sk2.map((e) => e.t)));
 ok('the sketch editor holds the rectangle the box was built from', sk2.length === 1 && sk2[0].t === 'rect');
 
+// 8. Placement: a base corner typed away from the origin.
+await p.click('#finish'); await w(1200);
+await p.evaluate(() => localStorage.clear()); await p.reload({ waitUntil: 'networkidle0' }); await w(1500);
+await p.click('#boxbtn'); await w(300);
+ok('the dialog offers a base corner in X, Y and Z', await p.evaluate(() => ['boxx', 'boxy', 'boxz'].every((id) => { const e = document.getElementById(id); return e && e.offsetParent !== null && e.value !== ''; })));
+await p.$eval('#boxl', (e) => { e.value = '20'; }); await p.$eval('#boxw', (e) => { e.value = '10'; }); await p.$eval('#boxh', (e) => { e.value = '6'; });
+await p.$eval('#boxx', (e) => { e.value = '10'; }); await p.$eval('#boxy', (e) => { e.value = '5'; }); await p.$eval('#boxz', (e) => { e.value = '8'; });
+await p.click('#boxok'); await w(2500);
+const bb2 = await p.evaluate(() => window.__cad.bbox());
+console.log('placed bbox', JSON.stringify(bb2));
+ok('the box starts at the typed base corner', Math.abs(bb2[0][0] - 10) < 0.6 && Math.abs(bb2[0][1] - 5) < 0.6 && Math.abs(bb2[0][2] - 8) < 0.6);
+ok('and keeps its typed size', Math.abs(bb2[1][0] - 30) < 0.6 && Math.abs(bb2[1][1] - 15) < 0.6 && Math.abs(bb2[1][2] - 14) < 0.6);
+const vol2 = await p.evaluate(() => window.__cad.volumes());
+console.log('placed volumes', JSON.stringify(vol2));
+ok('its volume is 1200 mm3 within 2%', vol2.length === 1 && Math.abs(vol2[0] - 1200) / 1200 < 0.02);
+await p.screenshot({ path: '/downloads/box-placed.png' });
+
 await p.screenshot({ path: '/downloads/box-feature.png' });
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
