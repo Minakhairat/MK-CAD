@@ -151,15 +151,17 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       } else if (ht === 'threaded') {
         const pitch = f.pitch ?? 0;
         if (!(pitch >= 0.2)) throw new Error('Threaded hole: the pitch must be 0.2 mm or more.');
-        if (!(f.depth > 0)) throw new Error('Threaded hole: type the depth; through-all is not supported for a thread.');
-        if (pitch > f.depth / 2) throw new Error('Threaded hole: the pitch must be at most half the depth, so at least two turns fit.');
+        // Depth 0 means through all: the thread spans the part thickness exactly, so it cuts the same wall as a hole
+        // typed at that depth. The plain cylinder keeps its 2 mm overrun so the hole itself cuts cleanly.
+        const th = f.depth > 0 ? h : hi - lo, tz = f.depth > 0 ? z0 : lo;
+        if (pitch > th / 2) throw new Error('Threaded hole: the pitch must be at most half the depth, so at least two turns fit.');
         const td = Math.min(pitch * 0.55, c.r * 0.35), halfW = pitch * 0.32;
-        const helix = (R as any).makeHelix(pitch, h, c.r);
+        const helix = (R as any).makeHelix(pitch, th, c.r);
         const prof = (R as any).draw([c.r - td * 0.5, -halfW]).lineTo([c.r + td, 0]).lineTo([c.r - td * 0.5, halfW]).close();
         const w = prof.sketchOnPlane('XZ', 0).face().outerWire();
         const rawSweep = (R as any).genericSweep(w, helix, { transitionMode: 'right' }) as Replicad.Shape3D;
-        const clip = (R as any).makeCylinder(c.r + td + 2, h) as Replicad.Shape3D;
-        const sweep = rawSweep.intersect(clip).translate(c.c.x + ox, c.c.y + oy, z0) as Replicad.Shape3D;
+        const clip = (R as any).makeCylinder(c.r + td + 2, th) as Replicad.Shape3D;
+        const sweep = rawSweep.intersect(clip).translate(c.c.x + ox, c.c.y + oy, tz) as Replicad.Shape3D;
         tools.push(sweep);
       } else if (ht === 'csink') {
         const r2 = (f.hd2 ?? 0) / 2, ang = f.hang ?? 90;
