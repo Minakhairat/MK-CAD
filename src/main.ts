@@ -947,10 +947,10 @@ function setView(v: string) {
   const [x, y, z] = dir[v] ?? dir.home; const n = new THREE.Vector3(x, y, z).normalize();
   controls.target.copy(c); camera3.position.copy(c).addScaledVector(n, d); camera3.near = d / 100; camera3.far = d * 10; camera3.updateProjectionMatrix(); controls.update();
 }
-(function loop() { requestAnimationFrame(loop); if (mode === 'model') { controls.update(); updateAxes(); updateGrid(); renderer.render(scene, camera3); } })();
 
 // ---------- Inspect > Measure, and the Navigate buttons (Orbit / Pan / Zoom / Look At) ----------
-const vt = installViewerTools({ v3, camera3, controls, group, msg, hasPart: () => features.length > 0, isModel: () => mode === 'model' });
+const vt = installViewerTools({ v3, camera3, controls, group, renderer, msg, hasPart: () => features.length > 0, isModel: () => mode === 'model' });
+(function loop() { requestAnimationFrame(loop); if (mode === 'model') { controls.update(); vt.tick(); updateAxes(); updateGrid(); renderer.render(scene, camera3); } })();
 
 function resize() {
   const r0 = $('gfx').getBoundingClientRect(); if (!r0.width) return; const r = { width: r0.width, height: r0.height - 22 };
@@ -1855,6 +1855,7 @@ async function load(text: string) {
 (window as any).__cad.wfDrawn = () => ({ axes: group.children.filter((c) => c.userData.wax).length, points: group.children.filter((c) => c.userData.wpt).length });
 (window as any).__cad.measure = vt.measure;
 (window as any).__cad.cam3 = vt.cam3;
+(window as any).__cad.section = vt.section;
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
