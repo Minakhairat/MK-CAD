@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -111,7 +111,7 @@ const vol = (R: R, s: Replicad.Shape3D) => R.measureVolume(s);
 
 /** Apply features in order. Returns the resulting solid bodies. */
 export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
-  measure = (s) => R.measureVolume(s); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
+  measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
   let bodies: Replicad.Shape3D[] = [];
   feats.forEach((f, i) => {
     if (f.kind === 'hole') {
@@ -124,10 +124,10 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
       bodies = out; return;
     }
-    if (f.kind === 'fillet' || f.kind === 'chamfer' || f.kind === 'shell') {
-      const nm = f.kind === 'fillet' ? 'Fillet' : f.kind === 'chamfer' ? 'Chamfer' : 'Shell';
+    if (f.kind === 'fillet' || f.kind === 'chamfer' || f.kind === 'shell' || f.kind === 'draft') {
+      const nm = f.kind === 'fillet' ? 'Fillet' : f.kind === 'chamfer' ? 'Chamfer' : f.kind === 'shell' ? 'Shell' : 'Draft';
       if (!bodies.length) throw new Error(`Feature ${i + 1}: ${nm} needs an existing solid.`);
-      if (!(f.depth > 0)) throw new Error(`${nm}: the size must be greater than 0.`);
+      if (f.kind !== 'draft' && !(f.depth > 0)) throw new Error(`${nm}: the size must be greater than 0.`);
       bodies = bodies.map((b) => modify(b, f, nm));
       return;
     }
@@ -160,10 +160,12 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
 }
 
 let measure: (s: Replicad.Shape3D) => number = () => 0;
+let planeAt: (z: number) => unknown = () => null;
 let isValidSolid: (s: Replicad.Shape3D) => boolean = () => true;
 const T = 1e-6;
 /** Fillet / chamfer / shell one body. Edge sets: all edges, vertical (Z) edges, or the edges on the top or bottom face plane. */
 function modify(b: Replicad.Shape3D, f: Spec, nm: string): Replicad.Shape3D {
+  if (f.kind === 'draft') return draftBody(b, f);
   const [lo, hi] = bb(b); const z = f.edges === 'bottom' ? lo[2] : hi[2]; const k = f.edges ?? 'all';
   const sel = k === 'all' ? undefined : (e: any) => (k === 'vertical' ? e.inDirection('Z') : e.inPlane('XY', z));
   const v0 = measure(b);
@@ -174,6 +176,22 @@ function modify(b: Replicad.Shape3D, f: Spec, nm: string): Replicad.Shape3D {
   if (f.kind === 'shell' && !(measure(out) < v0)) throw new Error('Shell did not remove material, so it was rejected.');
   if (!isValidSolid(out)) throw new Error(`${nm} produced a geometry the kernel reports as invalid (OpenCascade BRepCheck), so it was rejected. Try a different size or edges, or apply it before other features.`);
   if (!(Math.abs(measure(out) - v0) > 1e-6)) throw new Error(`${nm} had no effect on this shape (the geometry kernel could not apply it here). Try different edges or size.`);
+  return out;
+}
+/** Draft: every flat side face (a planar face whose normal is horizontal) tilts by the angle, measured from the bottom face of the body, which stays as it is. A positive angle tilts the walls inward toward the top, a negative one outward. Curved side faces are left alone. */
+function draftBody(b: Replicad.Shape3D, f: Spec): Replicad.Shape3D {
+  const ang = f.depth;
+  if (!isFinite(ang) || Math.abs(ang) < 0.01) throw new Error('Draft: the angle must be at least 0.01 degrees (it can be negative).');
+  if (Math.abs(ang) > 50) throw new Error('Draft: the geometry kernel fails above 50 degrees, so the angle must be between -50 and 50.');
+  const [lo] = bb(b);
+  const side: any[] = ((b as any).faces as any[]).filter((fc) => { try { if (fc.geomType !== 'PLANE') return false; const n = fc.normalAt(); return Math.abs(n.z) < 1e-6; } catch { return false; } });
+  if (!side.length) throw new Error('Draft: this solid has no flat side faces standing up from its bottom face, so there is nothing to draft. Curved side faces are not drafted yet.');
+  const v0 = measure(b);
+  let out: Replicad.Shape3D;
+  try { out = (b as any).draft(ang, (() => ({ find: () => side })) as any, planeAt(lo[2])) as Replicad.Shape3D; }
+  catch { throw new Error('Draft failed: the geometry kernel could not draft these faces. Nothing was changed; try a smaller angle or apply Draft before the other features.'); }
+  if (!(Math.abs(measure(out) - v0) > 1e-6)) throw new Error('Draft had no effect on this shape, so it was rejected.');
+  if (!isValidSolid(out)) throw new Error('Draft produced a geometry the kernel reports as invalid (OpenCascade BRepCheck), so it was rejected. Try a smaller angle, or apply it before other features.');
   return out;
 }
 void T;
