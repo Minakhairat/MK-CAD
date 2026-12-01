@@ -107,3 +107,14 @@ near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'poly', pts: splineSampl
   // an offset feature joins a plate: plate 40x30x10 plus a 10x20x5 block at z 10..15 sits on the plate top and fuses
   near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(0, 0, 10, 20)], depth: 5, off: 10, op: 'join' }])), 12000 + 1000, 0.01, 'offset block on the plate top joins (volume adds)');
 }
+// Sweep: circle r 3 along a straight path of 20 along the sketch normal = cylinder pi*9*20 (exact); an elbow path adds the second leg; XZ maps the path to -Y; rejected paths.
+{ const circ: Entity = { t: 'circle', c: { x: 0, y: 0 }, r: 3 }; const sw = (path: any, plane?: any, extra: any = {}): Spec => ({ kind: 'sweep', sketch: [circ], depth: 1, path, plane, ...extra });
+  const B = (s: Spec) => { const b = buildBodies(R, [s])[0]; return { v: R.measureVolume(b), bb: (b as any).boundingBox.bounds as number[][] }; };
+  const st = B(sw([{ u: 0, w: 20 }])); near(st.v, Math.PI * 9 * 20, 1e-3, 'sweep straight path = cylinder volume'); near(st.bb[1][2], 20, 1e-6, 'sweep straight: z max 20');
+  const el = B(sw([{ u: 0, w: 20 }, { u: 15, w: 35 }])); near(el.v, Math.PI * 9 * (20 + 15 * Math.SQRT2), 5, 'sweep elbow volume close to area x path length'); near(el.bb[1][2] > 36 ? 1 : 0, 1, 0, 'sweep elbow reaches z above 36');
+  const xz = B(sw([{ u: 0, w: 20 }], 'XZ')); near(xz.bb[0][1], -20, 1e-6, 'sweep on XZ goes to -Y: y min -20'); near(xz.bb[1][1], 0, 1e-6, 'sweep on XZ: y max 0 (pipe lies on the -Y side)'); near(xz.bb[1][2], 3, 1e-6, 'sweep on XZ: profile circle spans world Z (sketch y): z max 3');
+  const of = B(sw([{ u: 0, w: 20 }], 'XY', { off: 10 })); near(of.bb[0][2], 10, 1e-6, 'sweep with offset 10: z min 10'); near(of.bb[1][2], 30, 1e-6, 'sweep with offset 10: z max 30');
+  for (const [nm, p] of [['first point sideways', [{ u: 5, w: 10 }]], ['first point downward', [{ u: 0, w: -5 }]], ['duplicate point', [{ u: 0, w: 5 }, { u: 0, w: 5 }]], ['empty path', []]] as [string, any][]) { let t = false; try { buildBodies(R, [sw(p)]); } catch { t = true; } if (!t) { console.error('FAIL sweep rejects', nm); process.exit(1); } console.log('ok sweep rejects', nm); }
+  const plateS: Spec = { kind: 'extrude', sketch: [{ t: 'rect', a: { x: -10, y: -10 }, b: { x: 10, y: 10 } }], depth: 5 };
+  near(V(buildBodies(R, [plateS, sw([{ u: 0, w: 20 }], 'XY', { op: 'join' })])), 20 * 20 * 5 + Math.PI * 9 * 15, 0.01, 'sweep joined onto a plate: plate + the part of the pipe above it');
+}
