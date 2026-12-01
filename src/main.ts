@@ -127,7 +127,10 @@ function applyPointRels0() {
 const PT_KINDS = ['pcoin', 'pcol', 'pcoc', 'pcoa'];
 async function solveAll(lines: L[], all: Con[]): Promise<void> { await solveAll0(lines, all); applyArcRels(); applyPointRels(); }
 async function solveAll0(lines: L[], all: Con[]): Promise<void> {
-  await solveSketch(lines, all.filter((c) => LINE_KINDS.includes(c.k)));
+  const lineCons = all.filter((c) => LINE_KINDS.includes(c.k));
+  // A typed line length is a fixed length for the solver too, so a constraint applied later cannot silently change a dimensioned line.
+  const dimLens = dims.filter((d) => d.e.t === 'line' && (d.w as string) === 'len' && typeof d.v === 'number' && d.v > 0 && !lineCons.some((c) => c.k === 'len' && (c.l as unknown) === d.e)).map((d) => ({ k: 'len' as const, l: d.e as unknown as L, v: d.v as number }));
+  await solveSketch(lines, [...lineCons, ...dimLens]);
   applyArcEnds();
   const ac = all.filter((c) => (c.k as string) === 'tanla');
   if (ac.length) { const arcs = sketch.filter((e) => e.t === 'arc') as unknown as { a: P; b: P; m: P }[]; solveArcs((await getW()) as never, lines, arcs, ac.map((c) => ({ k: 'tanla' as const, arc: c.l as never, l: c.m as never })) as never); }
@@ -326,9 +329,10 @@ sk.addEventListener('pointerdown', (e) => {
     if (!cirPick || !sketch.includes(cirPick)) { if (hit.t !== 'circle') { msg('Click the circle first, then the line or the second circle.'); return; } cirPick = hit; msg('Now click the second shape. The second shape stays where it is; the first circle moves (its centre and radius can change).'); return; }
     if (hit === cirPick) { msg('Pick a different second shape.'); return; }
     const first = cirPick; cirPick = null; if (hit.t === 'line' && tool !== 'ctan') { msg('This tool needs two circles.'); return; }
+    const firstPinned = dims.some((d) => d.e === first && ((d.w as string) === 'dia' || (d.w as string) === 'rad'));
     const c: Con = { k: tool === 'ctan' ? (hit.t === 'line' ? 'tanlc' : 'tancc') : tool === 'cconc' ? 'conc' : 'eqr', l: first as unknown as L, m: hit as unknown as L };
     cons.push(c); msg('Solving...');
-    solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { msg('Constraint applied: lines and the second shape stayed, the first circle was adjusted.'); props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== c); msg((er as Error).message); draw(); });
+    solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { msg(tool === 'ceqr' ? (firstPinned ? 'Constraint applied: the first circle keeps its typed radius, so the second circle took that radius.' : 'Constraint applied: the first circle took the second circle\'s radius.') : 'Constraint applied: the first circle was adjusted so it touches the second shape.'); props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== c); msg((er as Error).message); draw(); });
     return;
   }
   if (tool === 'ccoin') {
