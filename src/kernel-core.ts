@@ -139,13 +139,15 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
       const hi = Math.max(...bodies.map((b) => bb(b)[1][2])), lo = Math.min(...bodies.map((b) => bb(b)[0][2]));
       const h = f.depth > 0 ? f.depth : hi - lo + 2; const z0 = hi - h + (f.depth > 0 ? 0 : 1);
-      const tools: Replicad.Shape3D[] = [R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1])];
+      // Built fresh for every copy: a shape handed to cut() is consumed, so each pattern position needs its own tools.
+      const buildTools = (ox: number, oy: number): Replicad.Shape3D[] => {
+      const tools: Replicad.Shape3D[] = [R.makeCylinder(c.r, h, [c.c.x + ox, c.c.y + oy, z0], [0, 0, 1])];
       const ht = f.htype ?? 'simple';
       if (ht === 'cbore') {
         const r2 = (f.hd2 ?? 0) / 2, dep = f.hdep2 ?? 0;
         if (!(r2 > c.r + 1e-9)) throw new Error('Counterbore: the head diameter must be larger than the hole diameter.');
         if (!(dep > 0)) throw new Error('Counterbore: the head depth must be greater than 0.');
-        tools.push(R.makeCylinder(r2, dep, [c.c.x, c.c.y, hi - dep], [0, 0, 1]));
+        tools.push(R.makeCylinder(r2, dep, [c.c.x + ox, c.c.y + oy, hi - dep], [0, 0, 1]));
       } else if (ht === 'threaded') {
         const pitch = f.pitch ?? 0;
         if (!(pitch >= 0.2)) throw new Error('Threaded hole: the pitch must be 0.2 mm or more.');
@@ -157,7 +159,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
         const w = prof.sketchOnPlane('XZ', 0).face().outerWire();
         const rawSweep = (R as any).genericSweep(w, helix, { transitionMode: 'right' }) as Replicad.Shape3D;
         const clip = (R as any).makeCylinder(c.r + td + 2, h) as Replicad.Shape3D;
-        const sweep = rawSweep.intersect(clip).translate(c.c.x, c.c.y, z0) as Replicad.Shape3D;
+        const sweep = rawSweep.intersect(clip).translate(c.c.x + ox, c.c.y + oy, z0) as Replicad.Shape3D;
         tools.push(sweep);
       } else if (ht === 'csink') {
         const r2 = (f.hd2 ?? 0) / 2, ang = f.hang ?? 90;
@@ -165,10 +167,20 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
         if (!(ang > 10) || ang >= 180) throw new Error('Countersink: the angle must be between 10 and 180 degrees.');
         const ch = (r2 - c.r) / Math.tan((ang / 2) * Math.PI / 180);
         const prof: any = R.draw([0, 0]).lineTo([c.r, 0]).lineTo([r2, ch]).lineTo([0, ch]).close();
-        tools.push((prof.sketchOnPlane('XZ').revolve([0, 0, 1]) as any).translate(c.c.x, c.c.y, hi - ch) as Replicad.Shape3D);
+        tools.push((prof.sketchOnPlane('XZ').revolve([0, 0, 1]) as any).translate(c.c.x + ox, c.c.y + oy, hi - ch) as Replicad.Shape3D);
       } else if (ht !== 'simple') throw new Error('Hole: the type must be simple, counterbore or countersink.');
+      return tools;
+      };
+      // A hole pattern repeats the same cut at an offset grid, so one Hole feature can drill several holes.
+      const pcx = f.pcn ?? 1, pcy = f.pcn2 ?? 1, psx = f.psp ?? 0, psy = f.psp2 ?? 0;
+      if (!Number.isInteger(pcx) || pcx < 1 || pcx > 50 || !Number.isInteger(pcy) || pcy < 1 || pcy > 50) throw new Error('Hole pattern: the copies must be whole numbers from 1 to 50.');
+      if (!isFinite(psx) || !isFinite(psy)) throw new Error('Hole pattern: the spacing must be a number.');
+      if ((pcx > 1 || pcy > 1) && psx === 0 && psy === 0) throw new Error('Hole pattern: with more than one copy, at least one spacing must not be 0.');
+      const probe = R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1]);
+      const allTools: Replicad.Shape3D[] = [];
+      for (let ix = 0; ix < pcx; ix++) for (let iy = 0; iy < pcy; iy++) allTools.push(...buildTools(ix * psx, iy * psy));
       const out: Replicad.Shape3D[] = []; let changed = false;
-      for (const b of bodies) { if (!touches(b, tools[0])) { out.push(b); continue; } let r = b; for (const t of tools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
+      for (const b of bodies) { if (!touches(b, probe)) { out.push(b); continue; } let r = b; for (const t of allTools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
       bodies = out; return;
     }
