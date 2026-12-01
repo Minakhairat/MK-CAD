@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom' | 'picked';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; rax?: number; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -40,15 +40,30 @@ export function extrudeSolid(R: R, sketch: Entity[], h: number, z0: number): Rep
 }
 
 /** Revolve the first outline 360 degrees about the Z axis (profile x = radius, sketch y = height), matching the display. Profile must lie at x >= 0. */
-export function revolveSolid(R: R, sketch: Entity[], angleDeg = 360): Replicad.Shape3D {
+export type RevolveAxis = { ax: number; ay: number; bx: number; by: number };
+export function revolveSolid(R: R, sketch: Entity[], angleDeg = 360, axis?: RevolveAxis): Replicad.Shape3D {
   const e = sketch.filter(valid)[0]; if (!e) throw new Error('Draw a closed shape first');
-  if (outline(e).some((p) => p.x < -1e-9)) throw new Error('For revolve, keep the shape on the right of the vertical axis (x >= 0)');
+  if (!axis && outline(e).some((p) => p.x < -1e-9)) throw new Error('For revolve, keep the shape on the right of the vertical axis (x >= 0)');
   let sk: any;
   if (e.t === 'circle') sk = R.drawCircle(e.r).translate(e.c.x, e.c.y);
   else if (e.t === 'rect') sk = R.draw([e.a.x, e.a.y]).lineTo([e.b.x, e.a.y]).lineTo([e.b.x, e.b.y]).lineTo([e.a.x, e.b.y]).close();
   else if (e.t === 'poly' && e.segs?.length) { let d: any = R.draw([e.segs[0].a.x, e.segs[0].a.y]); for (const g of e.segs) d = g.m ? d.threePointsArcTo([g.b.x, g.b.y], [g.m.x, g.m.y]) : d.lineTo([g.b.x, g.b.y]); sk = d.close(); }
   else { const pts = outline(e); let d: any = R.draw([pts[0].x, pts[0].y]); for (let i = 1; i < pts.length; i++) d = d.lineTo([pts[i].x, pts[i].y]); sk = d.close(); }
-  return sk.sketchOnPlane('XZ').revolve([0, 0, 1], { angle: angleDeg }) as Replicad.Shape3D; // replicad takes the angle in degrees
+  if (!axis) return sk.sketchOnPlane('XZ').revolve([0, 0, 1], { angle: angleDeg }) as Replicad.Shape3D; // replicad takes the angle in degrees
+  // A picked axis line: turn the sketch so that line becomes the vertical axis, revolve about it, then turn the solid back.
+  const dx = axis.bx - axis.ax, dy = axis.by - axis.ay;
+  if (!(Math.hypot(dx, dy) > 1e-9)) throw new Error('Revolve: the picked axis line has no length.');
+  // The revolve axis is the sketch y axis, so the picked line is turned to +y first: theta = 90 - the line's angle.
+  const theta = 90 - (Math.atan2(dy, dx) * 180) / Math.PI;
+  const ca = Math.cos((-theta * Math.PI) / 180), sa = Math.sin((-theta * Math.PI) / 180);
+  const xs = outline(e).map((p) => { const x = p.x - axis.ax, y = p.y - axis.ay; return x * ca - y * sa; });
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  if (minX < -1e-9 && maxX > 1e-9) throw new Error('Revolve: the shape crosses the picked axis. Keep the shape on one side of it.');
+  const flip = maxX <= 1e-9 ? 180 : 0;
+  let d = sk.translate(-axis.ax, -axis.ay).rotate(-theta);
+  if (flip) d = d.rotate(180);
+  const solid = d.sketchOnPlane('XZ').revolve([0, 0, 1], { angle: angleDeg }) as Replicad.Shape3D;
+  return solid.rotate(-theta - flip, [0, 0, 0], [0, 1, 0]).translate(axis.ax, 0, axis.ay) as Replicad.Shape3D;
 }
 
 /** Coil: the first circle of the sketch is the wire cross-section. Its centre x is the helix radius, its centre y the start height; the axis is the sketch y axis (as in Revolve). The wire circle is placed perpendicular to the helix tangent at the start and swept along a helix of the given pitch and height. */
@@ -350,7 +365,15 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       if (!isFinite(ang) || !(ang > 0) || ang > 360) throw new Error('Revolve: the angle must be more than 0 and at most 360 degrees.');
       if (f.thru) throw new Error('Through All works only with Extrude + Cut, and not with Asymmetric or To.');
       if (f.taper) throw new Error('Taper works only with Extrude.');
-      const s = toPlane(orientSolid(offZ(revolveSolid(R, f.sketch, ang), f.off), f.orient), f.plane);
+      let rax: RevolveAxis | undefined, prof = f.sketch;
+      if (f.rax != null) {
+        const ln = f.sketch[f.rax];
+        if (!ln || ln.t !== 'line') throw new Error('Revolve: the picked axis is not a straight line in the sketch.');
+        if (!(Math.hypot(ln.b.x - ln.a.x, ln.b.y - ln.a.y) > 1e-9)) throw new Error('Revolve: the picked axis line has no length.');
+        rax = { ax: ln.a.x, ay: ln.a.y, bx: ln.b.x, by: ln.b.y };
+        prof = f.sketch.filter((_, k) => k !== f.rax);
+      }
+      const s = toPlane(orientSolid(offZ(revolveSolid(R, prof, ang, rax), f.off), f.orient), f.plane);
       const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
       if (op === 'new') { bodies.push(s); return; }
       bodies = combineInto(R, bodies, s, op, n); return;
