@@ -1655,16 +1655,23 @@ function editMod(i: number) {
   else { openMod(f.kind as 'fillet' | 'chamfer' | 'shell' | 'draft'); ($('msize') as HTMLInputElement).value = String(f.depth); if (f.kind !== 'draft') ($('medges') as HTMLSelectElement).value = f.edges ?? 'all'; edgePick = Array.isArray(f.epick) ? f.epick.map((p) => [...p]) : []; facePts = Array.isArray(f.fpick) ? f.fpick.map((p) => [...p]) : []; pickCount(f.kind === 'shell' ? facePts.length : edgePick.length); }
   modEdit = i; msg(`Editing ${f.kind} ${i + 1}: change the values and press OK. Cancel keeps it as it was.`);
 }
+/** How thick the part is along Z, from the built features. Hole sketches are on XY, so this is the through-all depth. */
+function partZExtent(): number {
+  let lo = Infinity, hi = -Infinity;
+  for (const f of features) { const g = f.geo; if (!g || !g.attributes.position) continue; g.computeBoundingBox(); const bb = g.boundingBox; if (!bb) continue; lo = Math.min(lo, bb.min.z); hi = Math.max(hi, bb.max.z); }
+  return isFinite(lo) ? hi - lo : 0;
+}
 $('mok').onclick = async () => {
   if (!modKind) return;
   if ((modKind as string) === 'hole') {
-    const hx = parseFloat(($('hx') as HTMLInputElement).value), hy = parseFloat(($('hy') as HTMLInputElement).value), hd = parseFloat(($('hd') as HTMLInputElement).value), dp = parseFloat(($('msize') as HTMLInputElement).value);
+    const hx = parseFloat(($('hx') as HTMLInputElement).value), hy = parseFloat(($('hy') as HTMLInputElement).value), hd = parseFloat(($('hd') as HTMLInputElement).value);
+    let dp = parseFloat(($('msize') as HTMLInputElement).value);
     if (!(hd > 0) || !(dp >= 0) || !isFinite(hx) || !isFinite(hy)) { msg('Hole: diameter must be greater than 0, depth 0 or more, X/Y numbers.'); return; }
     const hty = ($('htyp') as HTMLSelectElement).value as 'simple' | 'cbore' | 'csink' | 'threaded';
     const hd2v = parseFloat(($('hd2') as HTMLInputElement).value), hdv2 = parseFloat(($('hdep2') as HTMLInputElement).value), hng = parseFloat(($('hang') as HTMLInputElement).value);
     const hpv = parseFloat(($('hpitch') as HTMLInputElement).value);
     if ((hty === 'cbore' || hty === 'csink') && !(hd2v > hd)) { msg('Hole: the head diameter must be larger than the hole diameter.'); return; }
-    if (hty === 'threaded') { if (!(hpv >= 0.2)) { msg('Threaded hole: the pitch must be 0.2 mm or more.'); return; } if (!(dp > 0)) { msg('Threaded hole: type the depth; through-all (0) is not supported for a thread yet.'); return; } if (hpv > dp / 2) { msg('Threaded hole: the pitch must be at most half the depth, so at least two turns fit.'); return; } }
+    if (hty === 'threaded') { if (!(hpv >= 0.2)) { msg('Threaded hole: the pitch must be 0.2 mm or more.'); return; } if (dp === 0) { const t = partZExtent(); if (!(t > 0)) { msg('Threaded hole: through-all needs an existing solid to measure the thickness of. Make a part first, or type the depth.'); return; } dp = t; } if (hpv > dp / 2) { msg('Threaded hole: the pitch must be at most half the depth, so at least two turns fit.'); return; } }
     if (hty === 'cbore' && !(hdv2 > 0)) { msg('Hole: the head depth must be greater than 0.'); return; }
     if (hty === 'csink' && (!(hng > 10) || hng >= 180)) { msg('Hole: the countersink angle must be between 10 and 180 degrees.'); return; }
     const hpt = ($('hpattyp') as HTMLSelectElement).value;
