@@ -131,9 +131,12 @@ async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   applyArcEnds();
   const ac = all.filter((c) => (c.k as string) === 'tanla');
   if (ac.length) { const arcs = sketch.filter((e) => e.t === 'arc') as unknown as { a: P; b: P; m: P }[]; solveArcs((await getW()) as never, lines, arcs, ac.map((c) => ({ k: 'tanla' as const, arc: c.l as never, l: c.m as never })) as never); }
-  const cc = all.filter((c) => !LINE_KINDS.includes(c.k) && (c.k as string) !== 'tanla' && (c.k as string) !== 'aconc' && (c.k as string) !== 'aeqr' && (c.k as string) !== 'aend' && !PT_KINDS.includes(c.k as string)); if (!cc.length) return;
+  const cc = all.filter((c) => !LINE_KINDS.includes(c.k) && (c.k as string) !== 'tanla' && (c.k as string) !== 'aconc' && (c.k as string) !== 'aeqr' && (c.k as string) !== 'aend' && !PT_KINDS.includes(c.k as string));
   const circles = sketch.filter((e) => e.t === 'circle') as unknown as { c: P; r: number }[];
-  await solveCircleSketch(lines, circles, cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })) as never);
+  // A typed radius or diameter is a fixed radius for the solver, so a tangent constraint moves the circle instead of losing the tangency.
+  const dimRads = dims.filter((d) => d.e.t === 'circle' && ((d.w as string) === 'rad' || (d.w as string) === 'dia')).map((d) => ({ k: 'rad' as const, c: d.e as never, v: (d.v ?? 0) / 2 }));
+  if (!cc.length && !dimRads.length) return;
+  await solveCircleSketch(lines, circles, [...cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })), ...dimRads] as never);
 }
 const ringHit = (pr: P) => { let best: Extract<Entity, { t: 'circle' }> | null = null, bd = (10 * devicePixelRatio) / cam.s; for (const e of sketch) if (e.t === 'circle') { const d = Math.abs(Math.hypot(pr.x - e.c.x, pr.y - e.c.y) - e.r); if (d < bd) { bd = d; best = e; } } return best; };
 let cirPick: Entity | null = null;
@@ -707,7 +710,7 @@ function changeParams(next: Param[], okMsg: string) {
   } catch (er) { params = old; msg('Parameter change refused: ' + (er as Error).message + ' Nothing changed.'); }
   refreshPrm(); draw();
 }
-const commitDim = () => {
+const commitDim = async () => {
   if (chmPt) { commitChamfer(); return; }
   if (regPts) { commitRegular(); return; }
   if (filPt) { commitFillet(); return; }
@@ -717,7 +720,9 @@ const commitDim = () => {
   ck(); const snapBefore = JSON.stringify(fullSnap()); const hl0 = hist.length; let conflict = false;
   try { dimApply(t.e, t.w, val); try { applyArcRels(); applyPointRels(); } catch (er2) { msg((er2 as Error).message); }
     if (!cons.some((c) => c.k !== 'len')) { const vals0 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals0); if (b) { conflict = true; throw new Error(`Dimension refused: it would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}) because they share end points. Nothing changed.`); } } }
-    if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== lc); msg((er as Error).message); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; if (xt) ex.x = xt; else delete ex.x; } } msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
+    if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== lc); msg((er as Error).message); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; if (xt) ex.x = xt; else delete ex.x; } }
+  if (t.e.t === 'circle' && cons.some((c) => ['tanlc', 'tancc', 'conc', 'eqr'].includes(c.k as string))) { try { await solveAll(sketch.filter((e) => e.t === 'line') as L[], cons); ck(); } catch { /* the dimension is kept even if the re-solve fails */ } }
+  msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
   catch (er) { if (conflict) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); } msg((er as Error).message); return; }
   dimTarget = null; $('dimbox').style.display = 'none'; draw();
   if (dimChain.length) { const nx = dimChain.shift()!; openDimBox(nx.e, nx.w, dimAnchor(nx.e, nx.w)); msg(`${dimName(nx.w)} (mm): type the value and press Enter, or Escape to keep ${+dimValue(nx.e, nx.w).toFixed(3)} mm.`); }
