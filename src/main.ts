@@ -716,7 +716,7 @@ let shown: KBody[] | null = null; // kernel result (Join/Cut/Intersect); null = 
 const isMod = (k: string) => k === 'hole' || k === 'fillet' || k === 'chamfer' || k === 'shell';
 const needsKernel = (fs: Feature[]) => fs.some((f) => f.kind === 'sweep' || f.kind === 'loft' || (f.op ?? 'new') !== 'new' || isMod(f.kind) || f.sketch.some((e) => e.t === 'poly' && !!(e.ell || e.spl)));
 const geoOf = (f: { kind: Feature['kind']; sketch: any; depth: number; dir?: any; plane?: any; orient?: any; off?: number; depth2?: number }) => (isMod(f.kind) ? new THREE.BufferGeometry() : buildGeometry(f.kind === 'revolve' ? 'revolve' : 'extrude', f.sketch, f.kind === 'sweep' || f.kind === 'loft' ? 1 : f.depth, f.dir, f.plane, f.orient, f.off, f.depth2 ?? 0));
-const specOf = (f: Feature): Spec => ({ kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, plane: isMod(f.kind) ? undefined : f.plane, orient: isMod(f.kind) ? undefined : f.orient, off: isMod(f.kind) ? undefined : f.off, path: f.path, s2: f.s2 });
+const specOf = (f: Feature): Spec => ({ kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, plane: isMod(f.kind) ? undefined : f.plane, orient: isMod(f.kind) ? undefined : f.orient, off: isMod(f.kind) ? undefined : f.off, path: f.path, s2: f.s2, depth2: f.depth2 });
 /** Try a new feature list. Computes the solid when Join/Cut/Intersect is involved. Returns false (and a message) when it fails. */
 const mixedPlaneMsg = (fs: Feature[]) => (fs.some((f) => (f.plane && f.plane !== 'XY') || f.orient?.r || f.orient?.f || f.off) && fs.some((f) => isMod(f.kind)) ? 'Refused: Hole, Fillet, Chamfer and Shell are not verified on parts that have XZ or YZ features yet (they work in world axes). The model was not changed.' : '');
 async function applyFeatures(next: Feature[]): Promise<boolean> {
@@ -1124,6 +1124,7 @@ function openDlg(kind: 'extrude' | 'revolve' | 'sweep' | 'loft', depth = 20, op:
   if (!pending) { msg('Start a 2D sketch first.'); return; }
   dlgKind = kind; syncDlg(); $('dlgt').textContent = kind === 'extrude' ? 'Extrude' : kind === 'sweep' ? 'Sweep' : kind === 'loft' ? 'Loft' : 'Revolve';
   { const sr = document.getElementById('swrow'); if (sr) sr.style.display = kind === 'sweep' ? '' : 'none'; const sp = document.getElementById('swpath') as HTMLInputElement | null; if (sp && kind === 'sweep') { const ed = editing !== null ? features[editing]?.path : null; sp.value = ed ? ed.map((q) => `${q.u},${q.w}`).join('; ') : '0,20'; } }
+  { const db = document.getElementById('depth2') as HTMLInputElement | null; if (db) db.value = String(editing !== null ? features[editing].depth2 ?? 0 : 10); }
   const loftOK = fillLoftRow(kind === 'loft');
   ($('depth') as HTMLInputElement).value = String(depth); ($('depth').parentElement as HTMLElement).style.display = kind === 'extrude' ? '' : 'none';
   { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = kind === 'loft' ? 'none' : ''; }
