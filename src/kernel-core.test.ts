@@ -307,3 +307,19 @@ toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: 
 toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: NaN }, /must be a number/, 'To with a non-numeric plane is rejected');
 toRej({ kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 0, dir: 'to', to: 20, thru: true, op: 'cut' }, /Through All works only/, 'To together with Through All is rejected');
 toRej({ kind: 'sweep', sketch: [rect(0, 0, 20, 20)], depth: 1, dir: 'to', to: 20, path: [{ u: 0, w: 20 }] }, /To works only with Extrude/, 'To on a Sweep is rejected');
+// Thicken/Offset: every face moves out or in by a distance
+const offB = (d: number) => buildBodies(R, [box20, { kind: 'thicken', sketch: [], depth: d }]);
+const offIn = offB(-2);
+near(offIn.length, 1, 0, 'an inward offset keeps one body');
+near(V(offIn), 4096, 1e-6, 'an inward offset of 2 mm on a 20 mm cube gives a 16 mm cube = 4096 mm3');
+const offInBB = (offIn[0] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(offInBB[0][0] - 2) < 1e-6 && Math.abs(offInBB[1][0] - 18) < 1e-6)) { console.error('FAIL inward offset should span 2..18', JSON.stringify(offInBB)); process.exit(1); } console.log('ok the inward offset body spans 2..18');
+const offOut = offB(2); const ov = V(offOut); const offOutBB = (offOut[0] as any).boundingBox.bounds as number[][];
+console.log('ok outward offset of 2 mm on a 20 mm cube', ov.toFixed(3));
+if (!(ov > 13000 && ov < 13824.001)) { console.error('FAIL an outward offset should grow the body but round its corners', ov); process.exit(1); } console.log('ok the outward offset grows the cube and rounds the corners');
+if (!(Math.abs(offOutBB[0][0] + 2) < 1e-6 && Math.abs(offOutBB[1][0] - 22) < 1e-6)) { console.error('FAIL outward offset should span -2..22', JSON.stringify(offOutBB)); process.exit(1); } console.log('ok the outward offset body spans -2..22');
+const offRej = (spec: Spec, re: RegExp, m: string, list: Spec[] = [box20]) => { let hit = false; try { buildBodies(R, [...list, spec]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
+offRej({ kind: 'thicken', sketch: [], depth: 0 }, /other than 0/, 'an offset of 0 is rejected');
+offRej({ kind: 'thicken', sketch: [], depth: NaN }, /other than 0/, 'a non-numeric offset is rejected');
+offRej({ kind: 'thicken', sketch: [], depth: -12 }, /cannot be offset|would disappear/, 'an inward offset larger than the body is rejected');
+offRej({ kind: 'thicken', sketch: [], depth: 5 }, /needs an existing solid/, 'an offset with no body is rejected', []);
