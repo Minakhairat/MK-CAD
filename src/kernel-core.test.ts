@@ -251,3 +251,13 @@ patRej('with more than 200 solids', { pat: 'rect', pcn: 50, pcn2: 50, psp: 50 },
 patRej('circular with a zero angle', { pat: 'circ', pcn: 4, pang: 0 }, /total angle/);
 patRej('circular with one copy', { pat: 'circ', pcn: 1 }, /whole numbers/);
 let patNoBody = false; try { buildBodies(R, [{ kind: 'pattern', sketch: [], depth: 0, pat: 'rect' }]); } catch (e) { patNoBody = /needs an existing solid/.test((e as Error).message); } if (!patNoBody) { console.error('FAIL pattern without a body'); process.exit(1); } console.log('ok pattern without a body rejected');
+// Hole types: counterbore and countersink on the 40x30x10 plate
+const HV = (extra: Partial<Spec>) => V(buildBodies(R, [plate, { kind: 'hole', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 0, ...extra }]));
+near(HV({}), 12000 - Math.PI * 25 * 10, 0.01, 'simple through hole d10 removes pi*25*10');
+near(HV({ htype: 'cbore', hd2: 20, hdep2: 3 }), 12000 - Math.PI * 25 * 10 - Math.PI * 75 * 3, 0.01, 'counterbore d20 3 mm deep removes the ring above the hole');
+near(HV({ htype: 'csink', hd2: 20, hang: 90 }), 12000 - Math.PI * 25 * 10 - ((Math.PI * 5 / 3) * (100 + 50 + 25) - Math.PI * 25 * 5), 0.01, 'countersink d20 at 90 deg removes the cone ring above the hole');
+const holeRej = (nm: string, extra: Partial<Spec>, re: RegExp) => { let hit = false; try { HV(extra); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL hole ' + nm + ' should be rejected'); process.exit(1); } console.log('ok hole ' + nm + ' rejected'); };
+holeRej('counterbore smaller than the hole', { htype: 'cbore', hd2: 8, hdep2: 3 }, /larger than the hole diameter/);
+holeRej('counterbore with no head depth', { htype: 'cbore', hd2: 20, hdep2: 0 }, /head depth/);
+holeRej('countersink at 200 deg', { htype: 'csink', hd2: 20, hang: 200 }, /between 10 and 180/);
+holeRej('with an unknown type', { htype: 'zzz' as any }, /must be simple, counterbore or countersink/);
