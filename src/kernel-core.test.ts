@@ -114,6 +114,23 @@ let tH = false; try { buildBodies(R, [plate, H(100, 5, 0)]); } catch { tH = true
 near(V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0 }])), Math.PI * 75 * 20, 0.001, 'revolve tube (exact)');
 near(V(buildBodies(R, [{ kind: 'revolve', sketch: [{ t: 'circle', c: { x: 10, y: 0 }, r: 3 }], depth: 0 }])), 2 * Math.PI ** 2 * 10 * 9, 0.001, 'revolve torus (exact)');
 { let th = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(-2, 0, 4, 5)], depth: 0 }]); } catch { th = true; } if (!th) { console.error('FAIL revolve across the axis should be rejected'); process.exit(1); } console.log('ok revolve across the axis is rejected'); }
+// Revolve angle: a partial revolve is the same shape scaled by the fraction of the turn.
+{ const full = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0 }]));
+  const q = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, rang: 90 }]));
+  const h = V(buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, rang: 180 }]));
+  near(q, full / 4, 0.001, 'revolve 90 degrees = a quarter of the full tube (exact)');
+  near(h, full / 2, 0.001, 'revolve 180 degrees = half of the full tube (exact)');
+  near(q, Math.PI * 75 * 20 / 4, 0.001, 'revolve 90 degrees matches the closed form');
+  for (const [nm, ang] of [['0', 0], ['-90', -90], ['361', 361]] as [string, number][]) { let t = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, rang: ang }]); } catch { t = true; } if (!t) { console.error('FAIL revolve angle must be rejected: ' + nm); process.exit(1); } console.log('ok revolve angle rejected: ' + nm); }
+  let th = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, thru: true }]); } catch { th = true; } if (!th) { console.error('FAIL revolve with through all must be rejected'); process.exit(1); } console.log('ok revolve with through all is rejected');
+}
+// Revolve as a Cut: a quarter of a Ø10 cylinder, 40 mm tall, taken out of a 40x40x10 plate.
+{ const p40 = { kind: 'extrude', sketch: [rect(-20, -20, 20, 20)], depth: 10 } as Spec;
+  const cut = buildBodies(R, [p40, { kind: 'revolve', sketch: [rect(0, -20, 5, 20)], depth: 0, rang: 90, op: 'cut' }]);
+  // The sketch y axis is the height, so the tool runs along Z: only the plate's 10 mm thickness is removed.
+  near(V(cut), 16000 - Math.PI * 25 * 10 / 4, 0.001, 'revolve cut removes a quarter cylinder (exact)');
+  let t = false; try { buildBodies(R, [{ kind: 'revolve', sketch: [rect(5, 0, 10, 20)], depth: 0, op: 'cut' }]); } catch { t = true; } if (!t) { console.error('FAIL revolve cut with no body must be rejected'); process.exit(1); } console.log('ok revolve cut with no existing solid is rejected');
+}
 // Sphere: a half disc (true arc plus a line on the axis) revolved about Z is a sphere, volume 4/3 pi r^3
 { const r = 10, h = r * Math.SQRT1_2; const poly = { t: 'poly', pts: [{ x: 0, y: -r }, { x: h, y: -h }, { x: r, y: 0 }, { x: h, y: h }, { x: 0, y: r }], segs: [{ a: { x: 0, y: -r }, b: { x: 0, y: r }, m: { x: r, y: 0 } }, { a: { x: 0, y: r }, b: { x: 0, y: -r } }] } as any;
   near(V(buildBodies(R, [{ kind: 'revolve', sketch: [poly], depth: 0 }])), (4 / 3) * Math.PI * 1000, 0.001, 'revolve half disc = sphere (exact)'); }
