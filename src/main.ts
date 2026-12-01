@@ -820,12 +820,44 @@ async function applyFeatures(next: Feature[]): Promise<boolean> {
   }
   shown?.forEach((b) => b.geo.dispose()); shown = bodies; features = next; return true;
 }
+// ---------- sketch curves drawn on the 3D model (Inventor keeps a consumed sketch visible) ----------
+let showSketches = true;
+const sketchMat = new THREE.LineBasicMaterial({ color: 0x1f6fd1, depthTest: false, transparent: true });
+/** A sketch's 2D entities as 3D line segments on its plane, using the same mapping as the kernel. */
+function sketchGroup(ents: Entity[], plane: PlaneId, orient: OrientV | undefined, off: number | undefined): THREE.Object3D | null {
+  const seg: number[] = [];
+  for (const e of ents) {
+    if (e.t === 'point') continue;
+    const o = outline(e); if (o.length < 2) continue;
+    const open = e.t === 'line' || e.t === 'arc';
+    for (let i = 0; i < (open ? o.length - 1 : o.length); i++) { const a = o[i], b = o[(i + 1) % o.length]; seg.push(a.x, a.y, 0, b.x, b.y, 0); }
+  }
+  if (!seg.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(seg), 3));
+  const o3 = new THREE.LineSegments(g, sketchMat);
+  o3.userData.sk = true; o3.renderOrder = 3;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), ((orient?.r ?? 0) * Math.PI) / 2);
+  if (orient?.f) q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
+  const qp = plane === 'XZ' ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2) : plane === 'YZ' ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2) : new THREE.Quaternion();
+  const qt = qp.clone().multiply(q);
+  o3.quaternion.copy(qt);
+  o3.position.copy(new THREE.Vector3(0, 0, off ?? 0).applyQuaternion(qt));
+  return o3;
+}
+function addSketchCurves() {
+  if (!showSketches) return;
+  const add = (ents: Entity[] | null, plane: PlaneId, orient: OrientV | undefined, off: number | undefined) => { if (!ents || !ents.length) return; const o = sketchGroup(ents, plane, orient, off); if (o) group.add(o); };
+  add(pending, curPlane, curOrient, curOff);
+  features.forEach((f) => add(f.sketch, f.plane ?? 'XY', f.orient, f.off));
+}
 function rebuild() {
   group.clear();
   if (shown) {
     shown.forEach((b, i) => {
       group.add(new THREE.Mesh(b.geo, new THREE.MeshStandardMaterial({ color: 0x5b9bf0, metalness: 0.25, roughness: 0.55, side: THREE.DoubleSide })), new THREE.LineSegments(new THREE.EdgesGeometry(b.geo, 30), new THREE.LineBasicMaterial({ color: 0x1c2533 })));
     });
+    addSketchCurves();
     return;
   }
   features.forEach((f, i) => {
@@ -834,6 +866,7 @@ function rebuild() {
     if (f.kind === 'revolve') { m.rotation.x = Math.PI / 2; ed.rotation.x = Math.PI / 2; }
     group.add(m, ed);
   });
+  addSketchCurves();
 }
 function setView(v: string) {
   const box = new THREE.Box3().setFromObject(group);
@@ -883,7 +916,7 @@ function tree() {
     const i = document.createElement('i'); i.className = cls; n.append(i, document.createTextNode(label));
     if (click) n.onclick = click; if (dbl) n.ondblclick = dbl; t.append(n);
   };
-  node('Part1', 0, 'p'); node(`Solid Bodies(${shown ? shown.length : features.length})`, 1, ''); node('View: Master', 1, ''); node('Origin', 1, 'o'); node('XY Plane', 2, ''); node('X Axis', 2, ''); node('Y Axis', 2, '');
+  node('Part1', 0, 'p'); node(`Solid Bodies(${shown ? shown.length : features.length})`, 1, ''); node('View: Master', 1, ''); node(showSketches ? 'Sketches: shown (click to hide)' : 'Sketches: hidden (click to show)', 1, '', () => { showSketches = !showSketches; rebuild(); tree(); msg(showSketches ? 'Sketch curves are shown on the model.' : 'Sketch curves are hidden. The sketches themselves are unchanged.'); }); node('Origin', 1, 'o'); node('XY Plane', 2, ''); node('X Axis', 2, ''); node('Y Axis', 2, '');
   features.forEach((f, i) => {
     if (f.kind === 'hole') { const c = f.sketch[0] as any; node(`Hole${i + 1}  (${f.htype === 'cbore' ? `counterbore Ø${(f.hd2 ?? 0).toFixed(2)} × ${f.hdep2 ?? 0} deep, ` : f.htype === 'csink' ? `countersink Ø${(f.hd2 ?? 0).toFixed(2)} at ${f.hang ?? 90}°, ` : ''}Ø${(2 * c.r).toFixed(2)} mm at ${c.c.x}, ${c.c.y}; ${f.depth > 0 ? f.depth + ' mm deep' : 'through all'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
     if (f.kind === 'import') { node(`Import${i + 1}  (${f.iname ?? 'STEP part'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }); return; }
@@ -1181,7 +1214,7 @@ $('finish').onclick = () => {
   let src: SketchSrc | null = null; let openOnly = false;
   try { src = snapshotSrc(); const prof = sketch.filter((e) => !e.cn && !isPt(e)); if (!prof.length) throw new Error('The sketch has only construction shapes or points. Draw at least one normal shape for the profile.'); let rl: Entity[]; try { rl = resolveLoops(prof); } catch (e) { if (!/^Open profile/.test((e as Error).message) || !prof.some((q) => q.t === 'line')) throw e; rl = prof; openOnly = true; } if (!openOnly) buildGeometry('extrude', rl, 1); sketch = rl; } catch (e) { msg((e as Error).message); return; }
   const kind = editing !== null ? (features[editing].kind as 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil') : null;
-  pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model');
+  pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model'); rebuild(); dimTarget = null; dimChain = []; $('dimbox').style.display = 'none';
   if (openOnly) msg('Sketch finished with an open profile: Rib can use it (a wall along one straight line). Extrude, Revolve, Sweep, Loft and Coil need a closed profile.');
   else if (editing !== null && kind) openDlg(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep, Loft or Coil.');
 };
@@ -1460,6 +1493,7 @@ async function load(text: string) {
 }
 (window as any).__cad = { faceAt: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => faceFromRay(new THREE.Raycaster(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize())), lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
+(window as any).__cad.sketch3d = () => ({ shown: showSketches, groups: group.children.filter((c) => c.userData.sk).length });
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
