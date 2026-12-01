@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -89,6 +89,26 @@ function profileSketch(R: R, e: Entity): any {
   const pts = outline(e); let q: any = R.draw([pts[0].x, pts[0].y]); for (let i = 1; i < pts.length; i++) q = q.lineTo([pts[i].x, pts[i].y]); return q.close();
 }
 
+/** Extrude with a taper angle: the end away from the sketch plane is the profile offset by height*tan(angle), joined to the sketch-plane end with straight sides. A positive angle shrinks that end, a negative one grows it. One closed profile without holes for now. */
+export function extrudeTapered(R: R, sketch: Entity[], h: number, z0: number, flip: boolean, taper: number): Replicad.Shape3D {
+  const ents = sketch.filter(valid);
+  if (!ents.length) throw new Error('Draw a closed shape first');
+  if (ents.length > 1) throw new Error('Taper works on a single closed profile without holes yet.');
+  const d = Math.abs(h) * Math.tan(taper * Math.PI / 180);
+  if (!(d > 1e-9)) throw new Error('Taper: the angle is too small to change the shape.');
+  const base = profileSketch(R, ents[0]);
+  let small: any;
+  try { small = base.offset(-d, { kind: 'intersection' }); }
+  catch { throw new Error('Taper: the angle is too large for this profile, so the end away from the sketch plane would vanish.'); }
+  let farArea = 0;
+  try { farArea = R.measureArea(small.sketchOnPlane('XY', 0).face()); } catch { farArea = 0; }
+  if (!(farArea > 1e-6)) throw new Error('Taper: the angle is too large for this profile, so the end away from the sketch plane would vanish.');
+  const zPlane = flip ? z0 + h : z0, zFar = flip ? z0 : z0 + h;
+  const out = base.sketchOnPlane('XY', zPlane).loftWith(small.sketchOnPlane('XY', zFar), { ruled: true }) as Replicad.Shape3D;
+  if (!isValidSolid(out)) throw new Error('Taper produced a geometry the kernel reports as invalid (OpenCascade BRepCheck), so it was rejected. Try a smaller angle.');
+  return out;
+}
+
 /** Loft between the first closed outline of two sketches drawn in the same sketch axes: section 1 at the sketch plane, section 2 at dz along the sketch normal. */
 export function loftSolid(R: R, a: Entity[], b: Entity[], dz: number): Replicad.Shape3D {
   const ea = a.filter(valid)[0], eb = b.filter(valid)[0];
@@ -136,8 +156,16 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
     if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
     if (f.dir === 'asym' && !((f.depth2 ?? 0) >= 0)) throw new Error('Asymmetric: distance B must be 0 or more.');
     if (f.thru && !(f.kind === 'extrude' && (f.op ?? 'new') === 'cut' && f.dir !== 'asym')) throw new Error('Through All works only with Extrude + Cut, and not with Asymmetric.');
+    const taper = f.kind === 'extrude' && f.taper ? f.taper : 0;
+    if (taper) {
+      if (!isFinite(taper)) throw new Error('Taper: the angle must be a number.');
+      if (taper < 0) throw new Error('Taper: only a positive angle is supported for now, where the end away from the sketch plane shrinks. A negative angle would need an outward offset, and the kernel rounds its corners.');
+      if (taper < 0.01 || taper > 80) throw new Error('Taper: the angle must be between 0.01 and 80 degrees.');
+      if (f.dir === 'sym' || f.dir === 'asym') throw new Error('Taper is not available with Symmetric or Asymmetric yet: use the normal direction or Flip.');
+      if (f.thru) throw new Error('Taper is not available with Through All.');
+    }
     let fdepth = f.depth; if (f.thru) { if (!bodies.length) throw new Error(`Feature ${i + 1}: Cut needs an existing solid. Create a New Solid first.`); const M = Math.max(...bodies.flatMap((b) => bb(b).flat().map(Math.abs))); fdepth = 2 * (Math.sqrt(3) * M + Math.abs(f.off ?? 0) + 1); }
-    const [z0, h] = span(fdepth, f.dir, f.depth2 ?? 0); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
+    const [z0, h] = span(fdepth, f.dir, f.depth2 ?? 0); const built = f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : taper ? extrudeTapered(R, f.sketch, h, z0, f.dir === 'flip', taper) : extrudeSolid(R, f.sketch, h, z0); const s = toPlane(orientSolid(offZ(built, f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
     if (op === 'join') {
