@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; htype?: 'simple' | 'cbore' | 'csink'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -221,6 +221,23 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Split needs an existing solid.`);
       bodies = bodies.map((b) => splitBody(b, f.plane ?? 'XY', f.off ?? 0, f.side ?? 'low'));
       return;
+    }
+    if (f.kind === 'rib') {
+      if (!bodies.length) throw new Error(`Feature ${i + 1}: Rib needs an existing solid.`);
+      const ln = f.sketch.find((e) => e.t === 'line') as unknown as { a: { x: number; y: number }; b: { x: number; y: number } } | undefined;
+      if (!ln) throw new Error('Rib: the sketch needs one straight line.');
+      const w = f.rw ?? 0;
+      if (typeof w !== 'number' || !isFinite(w) || !(w > 0)) throw new Error('Rib: the wall width must be greater than 0.');
+      if (!(f.depth > 0)) throw new Error('Rib: the height must be greater than 0.');
+      const dx = ln.b.x - ln.a.x, dy = ln.b.y - ln.a.y, L = Math.hypot(dx, dy);
+      if (!(L > 1e-6)) throw new Error('Rib: the line has no length.');
+      const nx = (-dy / L) * (w / 2), ny = (dx / L) * (w / 2);
+      const raw = (R as any).draw([ln.a.x + nx, ln.a.y + ny]).lineTo([ln.b.x + nx, ln.b.y + ny]).lineTo([ln.b.x - nx, ln.b.y - ny]).lineTo([ln.a.x - nx, ln.a.y - ny]).close().sketchOnPlane('XY', 0).extrude(f.depth) as Replicad.Shape3D;
+      const rs = toPlane(orientSolid(offZ(raw, f.off), f.orient), f.plane);
+      let acc = rs; const rest: Replicad.Shape3D[] = []; let joined = 0;
+      for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
+      if (!joined) throw new Error('Rib: the wall must touch the part. Move the line so the wall reaches a solid.');
+      bodies = [...rest, acc]; return;
     }
     if (f.kind === 'thicken') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Thicken/Offset needs an existing solid.`);
