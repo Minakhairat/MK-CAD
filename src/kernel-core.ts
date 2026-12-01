@@ -3,11 +3,11 @@ import type * as Replicad from 'replicad';
 import { Entity, outline, inside, splineBeziers } from './geometry';
 
 export type Op = 'new' | 'join' | 'cut' | 'intersect';
-export type Dir = 'normal' | 'flip' | 'sym';
+export type Dir = 'normal' | 'flip' | 'sym' | 'asym';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'fillet' | 'chamfer' | 'shell' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -91,7 +91,7 @@ export function orientSolid(s: Replicad.Shape3D, o?: Orient): Replicad.Shape3D {
 export function toPlane(s: Replicad.Shape3D, plane?: Plane): Replicad.Shape3D { return plane === 'XZ' ? (s as any).rotate(90, [0, 0, 0], [1, 0, 0]) : plane === 'YZ' ? (s as any).rotate(120, [0, 0, 0], [1, 1, 1]) : s; }
 /** Sketch plane offset: move a solid built in sketch space along the sketch normal (z) before orientation and plane mapping. */
 export const offZ = (s: Replicad.Shape3D, off?: number): Replicad.Shape3D => (off ? ((s as any).translate(0, 0, off) as Replicad.Shape3D) : s);
-const span = (depth: number, dir: Dir | undefined): [number, number] => (dir === 'flip' ? [-depth, depth] : dir === 'sym' ? [-depth / 2, depth] : [0, depth]);
+const span = (depth: number, dir: Dir | undefined, d2 = 0): [number, number] => (dir === 'flip' ? [-depth, depth] : dir === 'sym' ? [-depth / 2, depth] : dir === 'asym' ? [-d2, depth + d2] : [0, depth]);
 const bb = (s: Replicad.Shape3D) => s.boundingBox.bounds as [number[], number[]];
 const touches = (a: Replicad.Shape3D, b: Replicad.Shape3D, t = 1e-6) => { const A = bb(a), B = bb(b); return [0, 1, 2].every((k) => A[0][k] <= B[1][k] + t && B[0][k] <= A[1][k] + t); };
 const vol = (R: R, s: Replicad.Shape3D) => R.measureVolume(s);
@@ -120,7 +120,8 @@ export function buildBodies(R: R, feats: Spec[]): Replicad.Shape3D[] {
     }
     if (f.kind === 'revolve') { if ((f.op ?? 'new') !== 'new') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(revolveSolid(R, f.sketch), f.off), f.orient), f.plane)); return; }
     if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
-    const [z0, h] = span(f.depth, f.dir); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
+    if (f.dir === 'asym' && !((f.depth2 ?? 0) >= 0)) throw new Error('Asymmetric: distance B must be 0 or more.');
+    const [z0, h] = span(f.depth, f.dir, f.depth2 ?? 0); const s = toPlane(orientSolid(offZ(f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : extrudeSolid(R, f.sketch, h, z0), f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
     if (op === 'new') { bodies.push(s); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
     if (op === 'join') {
