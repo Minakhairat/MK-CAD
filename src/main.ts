@@ -1257,6 +1257,16 @@ v3.addEventListener('pointerup', (e) => {
   const r = v3.getBoundingClientRect(); const rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera3);
   rc.params.Line.threshold = 0.8;
+  if ((modKind as string) === 'hole') {
+    const meshes = group.children.filter((c) => (c as any).isMesh && !c.userData.wp && !c.userData.wax && !c.userData.wpt);
+    const hh = rc.intersectObjects(meshes, false)[0];
+    if (!hh) { msg('Hole: no face under that click. Click on a face of the part.'); return; }
+    const hq = hh.object.worldToLocal(hh.point.clone());
+    const hxp = Math.round(hq.x * 100) / 100, hyp = Math.round(hq.y * 100) / 100;
+    ($('hx') as HTMLInputElement).value = String(hxp); ($('hy') as HTMLInputElement).value = String(hyp);
+    msg(`Hole: centre set to X ${hxp}, Y ${hyp} from the face you clicked. Type the diameter, then OK.`);
+    return;
+  }
   if (modKind === 'shell') {
     const meshes = group.children.filter((c) => (c as any).isMesh && !c.userData.wp && !c.userData.wax && !c.userData.wpt);
     const fh = rc.intersectObjects(meshes, false)[0];
@@ -1437,7 +1447,8 @@ function openHole() {
   $('mlabel').textContent = 'Depth (mm, 0 = through all)'; ($('msize') as HTMLInputElement).value = '0'; ($('msize') as HTMLInputElement).min = '0';
   holeRows();
   fillHolePts();
-  $('mdlgmsg').textContent = 'Drilled from the top of the solid, along -Z. Position is on the sketch plane (mm).'; $('mdlg').classList.add('show');
+  $('mdlgmsg').textContent = 'Drilled from the top of the solid, along -Z. Position is on the sketch plane (mm), or click a face in the 3D view to put the centre there.'; $('mdlg').classList.add('show');
+  edgePickOn = true; edgePick = []; facePts = []; pickCount(0);
 }
 $('hol').onclick = openHole;
 function patternRows() { const rect = ($('ptyp') as HTMLSelectElement).value !== 'circ'; for (const id of ['pcn', 'pcn2', 'psp', 'psp2']) ($(id) as HTMLInputElement).parentElement!.style.display = rect ? '' : 'none'; for (const id of ['pcnc', 'pang']) ($(id) as HTMLInputElement).parentElement!.style.display = rect ? 'none' : ''; }
@@ -1494,7 +1505,7 @@ $('mok').onclick = async () => {
     const hf: Feature = { kind: 'hole', depth: dp, sketch: [{ t: 'circle', c: { x: hx, y: hy }, r: hd / 2 }], geo: new THREE.BufferGeometry(), ...(hty !== 'simple' ? { htype: hty, hd2: hd2v } : {}), ...(hty === 'cbore' ? { hdep2: hdv2 } : {}), ...(hty === 'csink' ? { hang: hng } : {}) };
     const hl = modEdit !== null ? features.map((x, k) => (k === modEdit ? hf : x)) : [...features, hf]; const hsel = modEdit ?? hl.length - 1;
     if (!(await applyFeatures(hl))) return;
-    sel = hsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; rebuild(); tree(); refreshButtons();
+    sel = hsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; edgePickOn = false; edgePick = []; facePts = []; rebuild(); tree(); refreshButtons();
     msg(`Hole applied. Total volume: ${(shown ?? []).reduce((s, x) => s + volume(x.geo), 0).toFixed(1)} mm³`); return;
   }
   if (modKind === 'rib') {
