@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom' | 'picked';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; rax?: number; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; rax?: number; sup?: boolean; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -149,6 +149,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
   measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); mkPlane = (n, o) => (R as any).makePlane(n, o); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
   let bodies: Replicad.Shape3D[] = [...(seed ?? [])];
   feats.forEach((f, i) => {
+    if (f.sup) return; // suppressed: not built, the bodies from the features before it stand
     if (f.kind === 'hole') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
