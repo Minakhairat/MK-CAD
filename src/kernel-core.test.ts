@@ -354,6 +354,21 @@ thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 0.1 }, /0.2 
 thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 8 }, /at most half the length/, 'a pitch larger than half the length is rejected');
 thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 2, op: 'cut' }, /needs an existing solid/, 'a threaded hole with no body is rejected');
 thrRej({ kind: 'thread', sketch: [circ(0, 0, 6)], depth: 10, pitch: 2, op: 'intersect' }, /use New Solid, Join or Cut/, 'Thread with Intersect is rejected');
+// Fillet / chamfer on the edges picked in the 3D view (world points on the edge lines)
+const pickFil = (kind: 'fillet' | 'chamfer', pts: number[][], r = 2) => V(buildBodies(R, [plate, { kind, sketch: [], depth: r, edges: 'picked', epick: pts }]));
+const vPick1 = pickFil('fillet', [[40, 0, 5]]);
+console.log('one picked edge fillet', vPick1.toFixed(3));
+if (!(Math.abs(vPick1 - 11991.42) < 0.05)) { console.error('FAIL fillet on one picked edge should remove one corner (11991.42), got', vPick1); process.exit(1); } console.log('ok fillet on one picked edge matches the measured 11991.42');
+const vPick2 = pickFil('fillet', [[40, 0, 5], [0, 0, 5]]);
+console.log('two picked edges fillet', vPick2.toFixed(3));
+if (!(Math.abs(vPick2 - 11982.83) < 0.05)) { console.error('FAIL fillet on two picked edges should remove two corners (11982.83), got', vPick2); process.exit(1); } console.log('ok fillet on two picked edges removes both');
+const vAll = V(buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 2, edges: 'all' }]));
+if (!(vPick2 > vAll && vPick2 < vPick1)) { console.error('FAIL two picked edges must sit between one picked edge and all edges', vPick2, vAll, vPick1); process.exit(1); } console.log('ok picked edges remove less than all edges and more than one');
+const vChPick = pickFil('chamfer', [[40, 0, 5]]);
+console.log('one picked edge chamfer', vChPick.toFixed(3));
+if (!(Math.abs(vChPick - 11980) < 0.05)) { console.error('FAIL chamfer on one picked edge should be 11980, got', vChPick); process.exit(1); } console.log('ok chamfer on one picked edge matches the measured 11980');
+{ let hit = false; try { pickFil('fillet', [[40, 0, 60]]); } catch (e) { hit = /no edge was selected|landed on an edge/.test((e as Error).message); } if (!hit) { console.error('FAIL a picked point off every edge must be refused'); process.exit(1); } console.log('ok a picked point that sits on no edge is refused'); }
+{ let hit = false; try { buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked' }]); } catch (e) { hit = /no edge was picked/.test((e as Error).message); } if (!hit) { console.error('FAIL Edges: picked with no points must be refused'); process.exit(1); } console.log('ok picked edges with no points is refused'); }
 // Rib: a thin wall along one sketch line, fused to the part
 const lineE = (x0: number, y0: number, x1: number, y1: number) => ({ t: 'line', a: { x: x0, y: y0 }, b: { x: x1, y: y1 } }) as any;
 const ribB = (extra: Partial<Spec>) => buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]);
