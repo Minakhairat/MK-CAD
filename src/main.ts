@@ -723,6 +723,7 @@ const commitDim = () => {
   if (dimChain.length) { const nx = dimChain.shift()!; openDimBox(nx.e, nx.w, dimAnchor(nx.e, nx.w)); msg(`${dimName(nx.w)} (mm): type the value and press Enter, or Escape to keep ${+dimValue(nx.e, nx.w).toFixed(3)} mm.`); }
 };
 $('dimok').onclick = commitDim;
+{ const dc = document.getElementById('dimcancel'); if (dc) dc.onclick = () => { dimTarget = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; msg('Value box closed. Nothing changed.'); }; }
 $('dimin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitDim(); if (ev.key === 'Escape') { dimTarget = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; } });
 const ctxm = $('ctxm');
 const endTool = (exitTool: boolean) => { polyPts = []; segPts = []; drag = null; if (exitTool) { tool = 'none'; refreshButtons(); } ctxm.style.display = 'none'; draw(); };
