@@ -51,7 +51,7 @@ let pending: Entity[] | null = null; // finished sketch not yet used by a featur
 let features: Feature[] = [];
 let sel: number | null = null; // selected feature
 let editing: number | null = null; // feature whose sketch is being edited
-let dlgKind: 'extrude' | 'revolve' | 'sweep' | 'loft' | null = null;
+let dlgKind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | null = null;
 let drag: { start: P; cur: P; moved: boolean } | null = null;
 let polyPts: P[] = [];
 const cam = { x: 20, y: 15, s: 6 };
@@ -714,9 +714,9 @@ const gridH = new THREE.GridHelper(200, 20, 0x7f93b5, 0xaebfda); gridH.rotateX(M
 const group = new THREE.Group(); scene.add(group);
 let shown: KBody[] | null = null; // kernel result (Join/Cut/Intersect); null = draw each feature
 const isMod = (k: string) => k === 'hole' || k === 'fillet' || k === 'chamfer' || k === 'shell';
-const needsKernel = (fs: Feature[]) => fs.some((f) => f.kind === 'sweep' || f.kind === 'loft' || (f.op ?? 'new') !== 'new' || isMod(f.kind) || f.sketch.some((e) => e.t === 'poly' && !!(e.ell || e.spl)));
-const geoOf = (f: { kind: Feature['kind']; sketch: any; depth: number; dir?: any; plane?: any; orient?: any; off?: number; depth2?: number }) => (isMod(f.kind) ? new THREE.BufferGeometry() : buildGeometry(f.kind === 'revolve' ? 'revolve' : 'extrude', f.sketch, f.kind === 'sweep' || f.kind === 'loft' ? 1 : f.depth, f.dir, f.plane, f.orient, f.off, f.depth2 ?? 0));
-const specOf = (f: Feature): Spec => ({ kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, plane: isMod(f.kind) ? undefined : f.plane, orient: isMod(f.kind) ? undefined : f.orient, off: isMod(f.kind) ? undefined : f.off, path: f.path, s2: f.s2, depth2: f.depth2, thru: f.thru });
+const needsKernel = (fs: Feature[]) => fs.some((f) => f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil' || (f.op ?? 'new') !== 'new' || isMod(f.kind) || f.sketch.some((e) => e.t === 'poly' && !!(e.ell || e.spl)));
+const geoOf = (f: { kind: Feature['kind']; sketch: any; depth: number; dir?: any; plane?: any; orient?: any; off?: number; depth2?: number }) => (isMod(f.kind) ? new THREE.BufferGeometry() : buildGeometry(f.kind === 'revolve' ? 'revolve' : 'extrude', f.sketch, f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil' ? 1 : f.depth, f.dir, f.plane, f.orient, f.off, f.depth2 ?? 0));
+const specOf = (f: Feature): Spec => ({ kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, plane: isMod(f.kind) ? undefined : f.plane, orient: isMod(f.kind) ? undefined : f.orient, off: isMod(f.kind) ? undefined : f.off, path: f.path, s2: f.s2, depth2: f.depth2, thru: f.thru, pitch: f.pitch });
 /** Try a new feature list. Computes the solid when Join/Cut/Intersect is involved. Returns false (and a message) when it fails. */
 const mixedPlaneMsg = (fs: Feature[]) => (fs.some((f) => (f.plane && f.plane !== 'XY') || f.orient?.r || f.orient?.f || f.off) && fs.some((f) => isMod(f.kind)) ? 'Refused: Hole, Fillet, Chamfer and Shell are not verified on parts that have XZ or YZ features yet (they work in world axes). The model was not changed.' : '');
 async function applyFeatures(next: Feature[]): Promise<boolean> {
@@ -777,7 +777,7 @@ function setMode(m: Mode) {
 }
 function refreshButtons() {
   const model = mode === 'model';
-  ($('extrude') as HTMLButtonElement).disabled = !model || !pending; ($('revolve') as HTMLButtonElement).disabled = !model || !pending; ($('sweep') as HTMLButtonElement).disabled = !model || !pending;
+  ($('extrude') as HTMLButtonElement).disabled = !model || !pending; ($('revolve') as HTMLButtonElement).disabled = !model || !pending; ($('sweep') as HTMLButtonElement).disabled = !model || !pending; { const cb = document.getElementById('coil') as HTMLButtonElement | null; if (cb) cb.disabled = !model || !pending; }
   { const lf = document.getElementById('loft') as HTMLButtonElement | null; if (lf) lf.disabled = !model || !pending; }
   ($('editft') as HTMLButtonElement).disabled = !model || sel === null; ($('delft') as HTMLButtonElement).disabled = !model || sel === null;
   for (const id of ['hol', 'fil', 'cha', 'she']) ($(id) as HTMLButtonElement).disabled = !model || !features.length;
@@ -796,7 +796,7 @@ function tree() {
   features.forEach((f, i) => {
     if (f.kind === 'hole') { const c = f.sketch[0] as any; node(`Hole${i + 1}  (Ø${(2 * c.r).toFixed(2)} mm at ${c.c.x}, ${c.c.y}; ${f.depth > 0 ? f.depth + ' mm deep' : 'through all'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
     if (isMod(f.kind)) { node(`${f.kind[0].toUpperCase()}${f.kind.slice(1)}${i + 1}  (${f.depth} mm, ${f.edges ?? 'all'} ${f.kind === 'shell' ? 'open face' : 'edges'})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, undefined, sel === i); return; }
-    node(`${featName(f)}${i + 1}  (${f.kind === 'extrude' ? (f.thru ? 'through all' : f.dir === 'asym' ? `${f.depth} mm A, ${f.depth2 ?? 0} mm B` : f.depth + ' mm') : f.kind === 'sweep' ? (f.path?.length ?? 0) + ' path pt' : f.kind === 'loft' ? '2 sections, ' + Math.abs(f.depth) + ' mm apart' : '360\u00B0'}${f.op && f.op !== 'new' ? ', ' + f.op : ''})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, () => editFeature(i), sel === i);
+    node(`${featName(f)}${i + 1}  (${f.kind === 'extrude' ? (f.thru ? 'through all' : f.dir === 'asym' ? `${f.depth} mm A, ${f.depth2 ?? 0} mm B` : f.depth + ' mm') : f.kind === 'coil' ? `pitch ${f.pitch ?? '?'} mm, height ${f.depth} mm` : f.kind === 'sweep' ? (f.path?.length ?? 0) + ' path pt' : f.kind === 'loft' ? '2 sections, ' + Math.abs(f.depth) + ' mm apart' : '360\u00B0'}${f.op && f.op !== 'new' ? ', ' + f.op : ''})`, 1, 'f', () => { sel = i; rebuild(); tree(); refreshButtons(); }, () => editFeature(i), sel === i);
     node(`Sketch${i + 1}`, 2, 's', () => { sel = i; rebuild(); tree(); refreshButtons(); }, () => editFeature(i), sel === i);
   });
   node('End of Part', 1, 'e');
@@ -1088,9 +1088,9 @@ $('finish').onclick = () => {
   if (!sketch.length) { editing = null; setMode('model'); msg('Empty sketch discarded.'); return; }
   let src: SketchSrc | null = null;
   try { src = snapshotSrc(); const prof = sketch.filter((e) => !e.cn && !isPt(e)); if (!prof.length) throw new Error('The sketch has only construction shapes or points. Draw at least one normal shape for the profile.'); const rl = resolveLoops(prof); buildGeometry('extrude', rl, 1); sketch = rl; } catch (e) { msg((e as Error).message); return; }
-  const kind = editing !== null ? (features[editing].kind as 'extrude' | 'revolve' | 'sweep' | 'loft') : null;
+  const kind = editing !== null ? (features[editing].kind as 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil') : null;
   pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model');
-  if (editing !== null && kind) openDlg(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep or Loft.');
+  if (editing !== null && kind) openDlg(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep, Loft or Coil.');
 };
 let dlgOp: 'new' | 'join' | 'cut' | 'intersect' = 'new'; let dlgDir: 'normal' | 'flip' | 'sym' | 'asym' = 'normal';
 function syncDlg() {
@@ -1100,7 +1100,7 @@ function syncDlg() {
 }
 document.querySelectorAll<HTMLButtonElement>('#dlg [data-op]').forEach((b) => (b.onclick = () => { dlgOp = b.dataset.op as typeof dlgOp; syncDlg(); }));
 document.querySelectorAll<HTMLButtonElement>('#dlg [data-dir]').forEach((b) => (b.onclick = () => { dlgDir = dlgDir === b.dataset.dir ? 'normal' : (b.dataset.dir as typeof dlgDir); syncDlg(); }));
-function featName(f: Feature) { return f.kind === 'extrude' ? 'Extrusion' : f.kind === 'sweep' ? 'Sweep' : f.kind === 'loft' ? 'Loft' : 'Revolution'; }
+function featName(f: Feature) { return f.kind === 'extrude' ? 'Extrusion' : f.kind === 'sweep' ? 'Sweep' : f.kind === 'loft' ? 'Loft' : f.kind === 'coil' ? 'Coil' : 'Revolution'; }
 /** Fill the Loft section-2 list: earlier sketches on the same plane and orientation, at a different offset. Returns whether anything is listed. */
 function fillLoftRow(show: boolean): boolean {
   const row = document.getElementById('lftrow'); if (row) row.style.display = show ? '' : 'none';
@@ -1120,19 +1120,21 @@ function loftDist() {
   const i = sl ? parseInt(sl.value, 10) : NaN; const f = Number.isInteger(i) ? features[i] : null;
   if (out) out.textContent = f ? `Distance between the sections: ${+((f.off ?? 0) - curOff).toFixed(3)} mm` : 'No earlier sketch on this plane at a different offset.';
 }
-function openDlg(kind: 'extrude' | 'revolve' | 'sweep' | 'loft', depth = 20, op: typeof dlgOp = 'new', dir: typeof dlgDir = 'normal') {
-  dlgOp = kind === 'revolve' ? 'new' : op; dlgDir = dir; syncDlg();
+function openDlg(kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil', depth = 20, op: typeof dlgOp = 'new', dir: typeof dlgDir = 'normal') {
+  dlgOp = kind === 'revolve' || kind === 'coil' ? 'new' : op; dlgDir = dir; syncDlg();
   if (!pending) { msg('Start a 2D sketch first.'); return; }
-  dlgKind = kind; syncDlg(); $('dlgt').textContent = kind === 'extrude' ? 'Extrude' : kind === 'sweep' ? 'Sweep' : kind === 'loft' ? 'Loft' : 'Revolve';
+  dlgKind = kind; syncDlg(); $('dlgt').textContent = kind === 'extrude' ? 'Extrude' : kind === 'sweep' ? 'Sweep' : kind === 'loft' ? 'Loft' : kind === 'coil' ? 'Coil' : 'Revolve';
+  { const cr = document.getElementById('cprow'); if (cr) cr.style.display = kind === 'coil' ? '' : 'none'; const cp = document.getElementById('cpitch') as HTMLInputElement | null; if (cp) cp.value = String(editing !== null && features[editing].pitch ? features[editing].pitch : 5); const fc = $('depth').parentElement?.firstChild; if (fc && fc.nodeType === 3) fc.textContent = kind === 'coil' ? 'Height (mm, along the axis)' : 'Distance A (mm)'; }
   { const sr = document.getElementById('swrow'); if (sr) sr.style.display = kind === 'sweep' ? '' : 'none'; const sp = document.getElementById('swpath') as HTMLInputElement | null; if (sp && kind === 'sweep') { const ed = editing !== null ? features[editing]?.path : null; sp.value = ed ? ed.map((q) => `${q.u},${q.w}`).join('; ') : '0,20'; } }
   { const db = document.getElementById('depth2') as HTMLInputElement | null; if (db) db.value = String(editing !== null ? features[editing].depth2 ?? 0 : 10); const tc = document.getElementById('thru') as HTMLInputElement | null; if (tc) tc.checked = editing !== null && !!features[editing].thru; syncDlg(); }
   const loftOK = fillLoftRow(kind === 'loft');
-  ($('depth') as HTMLInputElement).value = String(depth); ($('depth').parentElement as HTMLElement).style.display = kind === 'extrude' ? '' : 'none';
-  { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = kind === 'loft' ? 'none' : ''; }
-  $('dlgmsg').textContent = kind === 'loft' ? (loftOK ? 'Loft: this finished profile is section 1; section 2 is the earlier sketch you pick. Both must be closed; only the first closed shape of each is used.' : 'Loft needs an earlier sketch on the same plane and orientation at a different offset. Start a sketch on an offset plane (or a named Work Plane) and finish it first.') : kind === 'sweep' ? 'Profile: finished sketch, swept along the typed path. Straight pipe: one point, e.g. 0,20. Elbow: 0,20; 15,35. Corners are rounded. Sketch the profile around the origin; it moves with the path start.' : kind === 'extrude' ? 'Profile: finished sketch. Direction: +Z.' : 'Axis: vertical (Y) axis of the sketch, 360°. Keep the shape at X ≥ 0.';
+  ($('depth') as HTMLInputElement).value = String(depth); ($('depth').parentElement as HTMLElement).style.display = kind === 'extrude' || kind === 'coil' ? '' : 'none';
+  { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = kind === 'loft' || kind === 'coil' ? 'none' : ''; }
+  $('dlgmsg').textContent = kind === 'loft' ? (loftOK ? 'Loft: this finished profile is section 1; section 2 is the earlier sketch you pick. Both must be closed; only the first closed shape of each is used.' : 'Loft needs an earlier sketch on the same plane and orientation at a different offset. Start a sketch on an offset plane (or a named Work Plane) and finish it first.') : kind === 'sweep' ? 'Profile: finished sketch, swept along the typed path. Straight pipe: one point, e.g. 0,20. Elbow: 0,20; 15,35. Corners are rounded. Sketch the profile around the origin; it moves with the path start.' : kind === 'coil' ? 'Coil: the sketch circle is the wire cross-section. Its centre x is the coil radius (must be larger than the wire radius), its centre y is the start height, and the axis is the vertical sketch axis. Height and pitch are typed here. A New Solid only.' : kind === 'extrude' ? 'Profile: finished sketch. Direction: +Z.' : 'Axis: vertical (Y) axis of the sketch, 360°. Keep the shape at X ≥ 0.';
   $('dlg').classList.add('show');
 }
 $('extrude').onclick = () => openDlg('extrude'); $('revolve').onclick = () => openDlg('revolve'); { const sw = document.getElementById('sweep'); if (sw) sw.onclick = () => openDlg('sweep'); }
+{ const cl = document.getElementById('coil'); if (cl) cl.onclick = () => openDlg('coil'); }
 { const lf = document.getElementById('loft'); if (lf) (lf as HTMLButtonElement).onclick = () => openDlg('loft'); }
 $('dcancel').onclick = () => { $('dlg').classList.remove('show'); dlgKind = null; if (editing !== null) { editing = null; pending = null; pendingSrc = null; } };
 function bbox(kind: string, geo: THREE.BufferGeometry) { const g = geo.clone(); if (kind === 'revolve') g.rotateX(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox!.clone(); g.dispose(); return b; }
@@ -1141,13 +1143,14 @@ $('dok').onclick = async () => {
   try {
     const depth = parseFloat(($('depth') as HTMLInputElement).value);
     if (dlgKind === 'extrude' && !(depth > 0)) throw new Error('Distance must be greater than 0');
+    let pitch = 0; if (dlgKind === 'coil') { if (!(depth > 0)) throw new Error('Coil: height must be greater than 0'); pitch = parseFloat(($('cpitch') as HTMLInputElement).value); if (!(pitch > 0) || !Number.isFinite(pitch)) throw new Error('Coil: pitch must be greater than 0'); }
     let depth2 = 0;
     if (dlgKind === 'extrude' && dlgDir === 'asym') { depth2 = parseFloat(($('depth2') as HTMLInputElement).value); if (!Number.isFinite(depth2) || !(depth2 >= 0)) throw new Error('Asymmetric: distance B must be 0 or more'); }
     let path: { u: number; w: number }[] | undefined; let s2: Entity[] | undefined; let dz = 0;
     if (dlgKind === 'sweep') { const raw = ((document.getElementById('swpath') as HTMLInputElement).value || '').split(';').map((t) => t.trim()).filter(Boolean); path = raw.map((t) => { const q = t.split(',').map((x) => Number(x.trim())); if (q.length !== 2 || q.some((x) => !Number.isFinite(x) || Math.abs(x) > 100000)) throw new Error(`Path point "${t}" is not two numbers u,w.`); return { u: q[0], w: q[1] }; }); if (!path.length || path.length > 50) throw new Error('Give 1 to 50 path points.'); if (path[0].u !== 0 || !(path[0].w > 0)) throw new Error('The first path point must be u = 0 and w > 0 (the path starts along the sketch normal).'); }
     if (dlgKind === 'loft') { const sl = document.getElementById('lfs2') as HTMLSelectElement | null; const i2 = sl ? parseInt(sl.value, 10) : NaN; const src2 = Number.isInteger(i2) ? features[i2] : null; if (!src2) throw new Error('Loft: pick section 2 (an earlier sketch on the same plane at a different offset).'); dz = (src2.off ?? 0) - curOff; if (!(Math.abs(dz) > 1e-9)) throw new Error('Loft: the two sections must be at different offsets.'); s2 = clone(src2.sketch); }
-    const op = dlgKind === 'revolve' ? 'new' : dlgOp; const dir = dlgKind === 'extrude' ? dlgDir : 'normal';
-    const geo = buildGeometry(dlgKind === 'revolve' ? 'revolve' : 'extrude', pending, dlgKind === 'sweep' || dlgKind === 'loft' ? 1 : depth || 1, dir, curPlane, curOrient, curOff, depth2); const f: Feature = { kind: dlgKind, depth: dlgKind === 'loft' ? dz : dlgKind === 'sweep' ? 1 : depth || 1, ...(path ? { path } : {}), ...(s2 ? { s2 } : {}), ...(dlgKind === 'extrude' && dlgDir === 'asym' ? { depth2 } : {}), ...(dlgKind === 'extrude' && dlgOp === 'cut' && dlgDir !== 'asym' && (document.getElementById('thru') as HTMLInputElement | null)?.checked ? { thru: true } : {}), sketch: clone(pending), geo, op, dir, ...(curPlane !== 'XY' ? { plane: curPlane } : {}), ...(curOrient.r || curOrient.f ? { orient: { ...curOrient } } : {}), ...(curOff ? { off: curOff } : {}), ...(pendingSrc ? { src: pendingSrc } : {}) };
+    const op = dlgKind === 'revolve' || dlgKind === 'coil' ? 'new' : dlgOp; const dir = dlgKind === 'extrude' ? dlgDir : 'normal';
+    const geo = buildGeometry(dlgKind === 'revolve' ? 'revolve' : 'extrude', pending, dlgKind === 'sweep' || dlgKind === 'loft' || dlgKind === 'coil' ? 1 : depth || 1, dir, curPlane, curOrient, curOff, depth2); const f: Feature = { kind: dlgKind, depth: dlgKind === 'loft' ? dz : dlgKind === 'sweep' ? 1 : depth || 1, ...(path ? { path } : {}), ...(s2 ? { s2 } : {}), ...(dlgKind === 'coil' ? { pitch } : {}), ...(dlgKind === 'extrude' && dlgDir === 'asym' ? { depth2 } : {}), ...(dlgKind === 'extrude' && dlgOp === 'cut' && dlgDir !== 'asym' && (document.getElementById('thru') as HTMLInputElement | null)?.checked ? { thru: true } : {}), sketch: clone(pending), geo, op, dir, ...(curPlane !== 'XY' ? { plane: curPlane } : {}), ...(curOrient.r || curOrient.f ? { orient: { ...curOrient } } : {}), ...(curOff ? { off: curOff } : {}), ...(pendingSrc ? { src: pendingSrc } : {}) };
     const next = editing !== null ? features.map((o, i) => (i === editing ? f : o)) : [...features, f];
     if (!needsKernel(next)) {
       const nb = bbox(f.kind, geo).expandByScalar(-1e-6);
@@ -1238,11 +1241,11 @@ $('bt').onclick = () => $('browser').classList.toggle('open');
 /** The sketch being drawn right now, so Save and the autosave keep it. A new sketch is stored as the pending sketch; the edit of an existing Sketch feature is stored as an optional 'draft'. */
 const liveSketch = () => { if (mode !== 'sketch' || !sketch.length) return null; let src: SketchSrc | null = null; try { src = snapshotSrc(); } catch { src = null; } return { ents: clone(sketch), src }; };
 const serialize = () => { const live = liveSketch(); const liveNew = live && editing === null ? live : null; const draft = live && editing !== null ? { i: editing, sketch: live.ents, ...(live.src ? { src: live.src } : {}) } : null; const pend = liveNew ? liveNew.ents : pending; const pSrc = liveNew ? liveNew.src : pendingSrc; return serialize0(pend, pSrc, draft); };
-const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}), ...(f.kind === 'sweep' && f.path ? { path: f.path } : {}), ...(f.kind === 'loft' && f.s2 ? { s2: f.s2 } : {}), ...(f.depth2 ? { depth2: f.depth2 } : {}), ...(f.thru ? { thru: true } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}), ...(gparams.length ? { gp: gparams } : {}) });
+const serialize0 = (pending: Entity[] | null, pendingSrc: SketchSrc | null, draft: { i: number; sketch: Entity[]; src?: SketchSrc } | null) => JSON.stringify({ version: 1, features: features.map((f) => ({ kind: f.kind, depth: f.depth, sketch: f.sketch, ...(f.edges ? { edges: f.edges } : {}), ...(f.src ? { src: f.src } : {}), ...(f.op && f.op !== 'new' ? { op: f.op } : {}), ...(f.dir && f.dir !== 'normal' ? { dir: f.dir } : {}), ...(f.plane && f.plane !== 'XY' ? { plane: f.plane } : {}), ...(f.orient && (f.orient.r || f.orient.f) ? { orient: f.orient } : {}), ...(f.off ? { off: f.off } : {}), ...(f.kind === 'sweep' && f.path ? { path: f.path } : {}), ...(f.kind === 'loft' && f.s2 ? { s2: f.s2 } : {}), ...(f.depth2 ? { depth2: f.depth2 } : {}), ...(f.thru ? { thru: true } : {}), ...(f.kind === 'coil' && f.pitch ? { pitch: f.pitch } : {}) })), sketch: pending ?? [], ...(pending && curPlane !== 'XY' ? { pendingPlane: curPlane } : {}), ...(pending && (curOrient.r || curOrient.f) ? { pendingOrient: curOrient } : {}), ...(pending && curOff ? { pendingOff: curOff } : {}), ...(pending && pendingSrc ? { pendingSrc } : {}), ...(draft ? { draft } : {}), ...(matIdx ? { mat: matName() } : {}), ...(workPlanes.length ? { wps: workPlanes } : {}), ...(gparams.length ? { gp: gparams } : {}) });
 async function load(text: string) {
   let d: any;
   try { d = JSON.parse(text); if (!d || !Array.isArray(d.features)) throw new Error('bad'); } catch { msg('Open failed: this is not a valid MK CAD file. The current model was kept.'); return; }
-  const loaded: Feature[] = d.features.map((f: any) => { const g = { ...f, sketch: f.sketch ?? [] }; if (typeof g.off !== 'number' || !isFinite(g.off) || g.off === 0) delete g.off; if (g.kind === 'sweep') { const okp = Array.isArray(g.path) && g.path.length >= 1 && g.path.length <= 50 && g.path.every((q: any) => q && Number.isFinite(q.u) && Number.isFinite(q.w)); if (!okp) g.path = []; } else delete g.path; if (g.kind === 'loft') { if (!Array.isArray(g.s2) || !g.s2.length) g.s2 = []; } else delete g.s2; if (typeof g.depth2 !== 'number' || !isFinite(g.depth2) || g.depth2 < 0 || g.dir !== 'asym') delete g.depth2; if (g.thru !== true || g.kind !== 'extrude' || g.op !== 'cut' || g.dir === 'asym') delete g.thru; return { ...g, geo: geoOf(g) }; });
+  const loaded: Feature[] = d.features.map((f: any) => { const g = { ...f, sketch: f.sketch ?? [] }; if (typeof g.off !== 'number' || !isFinite(g.off) || g.off === 0) delete g.off; if (g.kind === 'sweep') { const okp = Array.isArray(g.path) && g.path.length >= 1 && g.path.length <= 50 && g.path.every((q: any) => q && Number.isFinite(q.u) && Number.isFinite(q.w)); if (!okp) g.path = []; } else delete g.path; if (g.kind === 'loft') { if (!Array.isArray(g.s2) || !g.s2.length) g.s2 = []; } else delete g.s2; if (typeof g.depth2 !== 'number' || !isFinite(g.depth2) || g.depth2 < 0 || g.dir !== 'asym') delete g.depth2; if (g.thru !== true || g.kind !== 'extrude' || g.op !== 'cut' || g.dir === 'asym') delete g.thru; if (g.kind !== 'coil' || typeof g.pitch !== 'number' || !isFinite(g.pitch)) delete g.pitch; return { ...g, geo: geoOf(g) }; });
   { const mm = mixedPlaneMsg(loaded); if (mm) { msg('Open failed. ' + mm.replace('The model was not changed.', 'The current model was kept.')); return; } }
   const oldFeatures = features, oldShown = shown;
   features = []; shown = null;
