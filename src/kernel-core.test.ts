@@ -100,6 +100,14 @@ near(V(buildBodies(R, [plate, HP({ pcn: 2, pcn2: 2, psp: 10, psp2: 5 })])), 1200
 near(V(buildBodies(R, [plate, HP({})])), 12000 - Math.PI * 6.25 * 10, 0.01, 'a hole with no pattern is still one hole');
 { let hit = false; try { buildBodies(R, [plate, HP({ pcn: 0 })]); } catch (e) { hit = /whole numbers from 1 to 50/.test((e as Error).message); } if (!hit) { console.error('FAIL a hole pattern with 0 copies must be rejected'); process.exit(1); } console.log('ok hole pattern rejects a count of 0'); }
 { let hit = false; try { buildBodies(R, [plate, HP({ pcn: 3, pcn2: 1, psp: 0, psp2: 0 })]); } catch (e) { hit = /at least one spacing/.test((e as Error).message); } if (!hit) { console.error('FAIL a hole pattern with no spacing must be rejected'); process.exit(1); } console.log('ok hole pattern rejects copies stacked on each other'); }
+// Circular hole pattern: copies around the Z axis through the origin
+const plateSq: Spec = { kind: 'extrude', sketch: [rect(-20, -20, 20, 20)], depth: 10 };
+const HC = (extra: Partial<Spec>) => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 10, y: 0 }, r: 2.5 }], depth: 0, pat: 'circ', ...extra }) as Spec;
+near(V(buildBodies(R, [plateSq, HC({ pcn: 4, pang: 360 })])), 16000 - 4 * Math.PI * 6.25 * 10, 0.01, '4 copies over 360 degrees drill four holes on a square plate');
+near(V(buildBodies(R, [plateSq, HC({ pcn: 2, pang: 90 })])), 16000 - 2 * Math.PI * 6.25 * 10, 0.01, '2 copies over 90 degrees drill two holes');
+{ let hit = false; try { buildBodies(R, [plateSq, HC({ pcn: 1, pang: 360 })]); } catch (e) { hit = /circular count must be a whole number from 2 to 50/.test((e as Error).message); } if (!hit) { console.error('FAIL a circular hole pattern with one copy must be rejected'); process.exit(1); } console.log('ok circular hole pattern rejects a single copy'); }
+{ let hit = false; try { buildBodies(R, [plateSq, HC({ pcn: 4, pang: 400 })]); } catch (e) { hit = /total angle/.test((e as Error).message); } if (!hit) { console.error('FAIL a circular hole pattern over 400 degrees must be rejected'); process.exit(1); } console.log('ok circular hole pattern rejects an angle over 360'); }
+
 let tH = false; try { buildBodies(R, [plate, H(100, 5, 0)]); } catch { tH = true; } if (!tH) { console.error('FAIL hole off the part'); process.exit(1); } console.log('ok hole off the part rejected');
 
 // Revolve on the exact kernel: rectangle 5..10 x 0..20 about the Z axis is a tube, volume pi (10^2 - 5^2) 20; a circle r3 at x=10 is a torus, volume 2 pi^2 R r^2
