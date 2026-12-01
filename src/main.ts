@@ -1,4 +1,5 @@
 import { Param, evalExpr, resolveParams, validName } from './expr';
+import { installFeatureDialog } from './feature-dialog';
 import { extrudeEdges, projectEdges, projectionStatus, FeatLike } from './project';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -1394,7 +1395,12 @@ v3.addEventListener('pointerup', (e) => {
   const f = faceFromRay(rc); if (typeof f === 'string') { msg(f); return; } facePick = false; if (wpMode) wpFromFace(f); else startOnFace(f);
 });
 
-function editFeature(i: number) { if (isMod(features[i].kind) || features[i].kind === 'thread') { editMod(i); return; } editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; curOff = features[i].off ?? 0; const prjNote = startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.` + (prjNote ? ' ' + prjNote : '')); }
+function editFeature(i: number) {
+  if (isMod(features[i].kind) || features[i].kind === 'thread') { editMod(i); return; }
+  const ef = features[i];
+  // An Extrude/Revolve/Sweep/Loft/Coil is edited in its own dialog, as Inventor does, not in its sketch.
+  if (['extrude', 'revolve', 'sweep', 'loft', 'coil'].includes(ef.kind)) { editing = i; sel = i; pending = ef.sketch.map((e) => ({ ...e })); pendingSrc = ef.src ?? null; curPlane = ef.plane ?? 'XY'; curOrient = ef.orient ?? {}; curOff = ef.off ?? 0; fd.open(ef.kind as 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil', ef.depth, ef.op ?? 'new', ef.dir ?? 'normal'); msg(`Editing ${featName(ef)} ${i + 1}: change the values and press OK. Cancel keeps it as it was.`); return; }
+  editing = i; sel = i; curPlane = features[i].plane ?? 'XY'; curOrient = features[i].orient ?? {}; curOff = features[i].off ?? 0; const prjNote = startSketch(features[i].sketch, features[i].src); msg(`Editing Sketch${i + 1}: change dimensions, then Finish Sketch.` + (prjNote ? ' ' + prjNote : '')); }
 $('editft').onclick = () => sel !== null && editFeature(sel);
 $('cancelsk').onclick = () => { if (editing === null && sketch.length) { pending = null; pendingSrc = null; } editing = null; sketch = []; setMode('model'); msg('Sketch cancelled.'); };
 $('clear').onclick = () => { pats = []; cons = []; sketch = []; polyPts = []; draw(); props(); };
@@ -1437,20 +1443,16 @@ $('finish').onclick = () => {
   const kind = editing !== null ? (features[editing].kind as 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil') : null;
   pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model'); rebuild(); dimTarget = null; dimChain = []; $('dimbox').style.display = 'none';
   if (openOnly) msg('Sketch finished with an open profile: Rib can use it (a wall along one straight line). Extrude, Revolve, Sweep, Loft and Coil need a closed profile.');
-  else if (editing !== null && kind) openDlg(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep, Loft or Coil.');
+  else if (editing !== null && kind) fd.open(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep, Loft or Coil.');
 };
 let dlgOp: 'new' | 'join' | 'cut' | 'intersect' = 'new'; let dlgDir: 'normal' | 'flip' | 'sym' | 'asym' | 'to' = 'normal';
-function syncDlg() {
-  document.querySelectorAll<HTMLButtonElement>('#dlg [data-op]').forEach((b) => b.classList.toggle('on', b.dataset.op === dlgOp));
-  document.querySelectorAll<HTMLButtonElement>('#dlg [data-dir]').forEach((b) => b.classList.toggle('on', b.dataset.dir === dlgDir));
-  { const d2r = document.getElementById('d2row'); if (d2r) d2r.style.display = dlgKind === 'extrude' && dlgDir === 'asym' ? '' : 'none'; const tr = document.getElementById('thrurow'); const tc = document.getElementById('thru') as HTMLInputElement | null; const okT = dlgKind === 'extrude' && dlgOp === 'cut' && dlgDir !== 'asym' && dlgDir !== 'to'; if (tr) tr.style.display = okT ? '' : 'none'; if (tc && !okT) tc.checked = false;
-    const rr = document.getElementById('rangrow'); if (rr) rr.style.display = dlgKind === 'revolve' ? '' : 'none'; { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = dlgKind === 'loft' || dlgKind === 'coil' || dlgKind === 'revolve' || dlgKind === 'sweep' ? 'none' : ''; } { const op = document.getElementById('oprow'); if (op) op.style.display = dlgKind === 'coil' ? 'none' : ''; const cn = document.getElementById('coilnote'); if (cn) cn.style.display = dlgKind === 'coil' ? '' : 'none'; } { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = dlgKind === 'revolve' || dlgKind === 'coil' ? 'none' : ''; }
-    const tor = document.getElementById('torow'); if (tor) tor.style.display = dlgKind === 'extrude' && dlgDir === 'to' ? '' : 'none';
-    { const dp = document.getElementById('depth'); if (dp && dp.parentElement && dlgKind) dp.parentElement.style.display = dlgKind === 'extrude' && dlgDir === 'to' ? 'none' : dlgKind === 'extrude' || dlgKind === 'coil' ? '' : 'none'; }
-    const tp = document.getElementById('tprrow'); const okP = dlgKind === 'extrude' && dlgDir !== 'sym' && dlgDir !== 'asym'; if (tp) tp.style.display = okP ? '' : 'none'; const tpc = document.getElementById('tpr') as HTMLInputElement | null; if (tpc && !okP) tpc.checked = false; }
-}
-document.querySelectorAll<HTMLButtonElement>('#dlg [data-op]').forEach((b) => (b.onclick = () => { dlgOp = b.dataset.op as typeof dlgOp; syncDlg(); }));
-document.querySelectorAll<HTMLButtonElement>('#dlg [data-dir]').forEach((b) => (b.onclick = () => { dlgDir = dlgDir === b.dataset.dir ? 'normal' : (b.dataset.dir as typeof dlgDir); syncDlg(); }));
+const fd = installFeatureDialog({
+  $: (id) => $(id), getKind: () => dlgKind, getDir: () => dlgDir, getOp: () => dlgOp,
+  setKind: (k) => { dlgKind = k; }, setDir: (d) => { dlgDir = d; }, setOp: (o) => { dlgOp = o; },
+  getEditing: () => editing, getFeatures: () => features, getPending: () => pending,
+  msg, fillLoftRow: (on) => fillLoftRow(on),
+});
+fd.wire();
 function featName(f: Feature) { return f.kind === 'extrude' ? 'Extrusion' : f.kind === 'sweep' ? 'Sweep' : f.kind === 'loft' ? 'Loft' : f.kind === 'coil' ? 'Coil' : f.kind === 'thread' ? 'Thread' : 'Revolution'; }
 /** Fill the Loft section-2 list: earlier sketches on the same plane and orientation, at a different offset. Returns whether anything is listed. */
 function fillLoftRow(show: boolean): boolean {
@@ -1471,24 +1473,6 @@ function loftDist() {
   const i = sl ? parseInt(sl.value, 10) : NaN; const f = Number.isInteger(i) ? features[i] : null;
   if (out) out.textContent = f ? `Distance between the sections: ${+((f.off ?? 0) - curOff).toFixed(3)} mm` : 'No earlier sketch on this plane at a different offset.';
 }
-function openDlg(kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil', depth = 20, op: typeof dlgOp = 'new', dir: typeof dlgDir = 'normal') {
-  dlgOp = kind === 'coil' ? 'new' : op; dlgDir = dir; syncDlg();
-  if (!pending) { msg('Start a 2D sketch first.'); return; }
-  dlgKind = kind; syncDlg(); $('dlgt').textContent = kind === 'extrude' ? 'Extrude' : kind === 'sweep' ? 'Sweep' : kind === 'loft' ? 'Loft' : kind === 'coil' ? 'Coil' : 'Revolve';
-  { const cr = document.getElementById('cprow'); if (cr) cr.style.display = kind === 'coil' ? '' : 'none'; const cp = document.getElementById('cpitch') as HTMLInputElement | null; if (cp) cp.value = String(editing !== null && features[editing].pitch ? features[editing].pitch : 5); const fc = $('depth').parentElement?.firstChild; if (fc && fc.nodeType === 3) fc.textContent = kind === 'coil' ? 'Height (mm, along the axis)' : 'Distance A (mm)'; }
-  { const sr = document.getElementById('swrow'); if (sr) sr.style.display = kind === 'sweep' ? '' : 'none'; const sp = document.getElementById('swpath') as HTMLInputElement | null; if (sp && kind === 'sweep') { const ed = editing !== null ? features[editing]?.path : null; sp.value = ed ? ed.map((q) => `${q.u},${q.w}`).join('; ') : '0,20'; } }
-  { const db = document.getElementById('depth2') as HTMLInputElement | null; if (db) db.value = String(editing !== null ? features[editing].depth2 ?? 0 : 10); const tc = document.getElementById('thru') as HTMLInputElement | null; if (tc) tc.checked = editing !== null && !!features[editing].thru; syncDlg();
-    const tz = document.getElementById('toz') as HTMLInputElement | null; if (tz) tz.value = String(editing !== null && features[editing] && features[editing].to != null ? features[editing].to : 20);
-    const tpc = document.getElementById('tpr') as HTMLInputElement | null; const tpa = document.getElementById('tprang') as HTMLInputElement | null; if (tpc) tpc.checked = editing !== null && !!features[editing].taper; if (tpa) tpa.value = String(editing !== null && features[editing].taper ? features[editing].taper : 5); }
-  const loftOK = fillLoftRow(kind === 'loft');
-  ($('depth') as HTMLInputElement).value = String(depth); ($('depth').parentElement as HTMLElement).style.display = kind === 'extrude' && dir === 'to' ? 'none' : kind === 'extrude' || kind === 'coil' ? '' : 'none';
-  { const dr = document.getElementById('dirrow'); if (dr) dr.style.display = kind === 'loft' || kind === 'coil' || kind === 'revolve' || kind === 'sweep' ? 'none' : ''; }
-  $('dlgmsg').textContent = kind === 'loft' ? (loftOK ? 'Loft: this finished profile is section 1; section 2 is the earlier sketch you pick. Both must be closed; only the first closed shape of each is used.' : 'Loft needs an earlier sketch on the same plane and orientation at a different offset. Start a sketch on an offset plane (or a named Work Plane) and finish it first.') : kind === 'sweep' ? 'Profile: finished sketch, swept along the typed path. Straight pipe: one point, e.g. 0,20. Elbow: 0,20; 15,35. Corners are rounded. Sketch the profile around the origin; it moves with the path start.' : kind === 'coil' ? 'Coil: the sketch circle is the wire cross-section. Its centre x is the coil radius (must be larger than the wire radius), its centre y is the start height, and the axis is the vertical sketch axis. Height and pitch are typed here. A New Solid only.' : kind === 'extrude' ? 'Profile: finished sketch. Direction: +Z.' : 'Axis: vertical (Y) axis of the sketch, 360°. Keep the shape at X ≥ 0.';
-  $('dlg').classList.add('show');
-}
-$('extrude').onclick = () => openDlg('extrude'); $('revolve').onclick = () => openDlg('revolve'); { const sw = document.getElementById('sweep'); if (sw) sw.onclick = () => openDlg('sweep'); }
-{ const cl = document.getElementById('coil'); if (cl) cl.onclick = () => openDlg('coil'); }
-{ const lf = document.getElementById('loft'); if (lf) (lf as HTMLButtonElement).onclick = () => openDlg('loft'); }
 $('dcancel').onclick = () => { $('dlg').classList.remove('show'); dlgKind = null; if (editing !== null) { editing = null; pending = null; pendingSrc = null; } };
 function bbox(kind: string, geo: THREE.BufferGeometry) { const g = geo.clone(); if (kind === 'revolve') g.rotateX(Math.PI / 2); g.computeBoundingBox(); const b = g.boundingBox!.clone(); g.dispose(); return b; }
 // ---- Box: a rectangular solid, built as a rectangle profile on the XY plane extruded up.
