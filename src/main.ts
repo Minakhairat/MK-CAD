@@ -1854,6 +1854,19 @@ async function load(text: string) {
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); };
 $('open').onclick = () => $('file').click();
+// New part: clears the model in this browser. It asks first, because the autosave holds the only copy
+// unless the user saved a file.
+$('newdoc').onclick = () => {
+  if (!features.length && !pending && !sketch.length) { msg('New part: the model is already empty.'); return; }
+  if (!window.confirm('Start a new part? This clears the model in this browser, and the autosave with it. Save a .cadlite.json file first if you want to keep it.')) { msg('New part cancelled: the model was not changed.'); return; }
+  features.forEach((f) => f.geo.dispose()); shown?.forEach((b) => b.geo.dispose());
+  features = []; shown = null; pending = null; pendingSrc = null; sketch = []; sel = null; editing = null;
+  workPlanes = []; workAxes = []; workPoints = []; ucsList = []; gparams = []; undone = []; matIdx = 0;
+  edgePick = []; facePts = []; edgePickOn = false; hlHide();
+  setMode('model'); rebuild(); setView('home'); tree(); refreshButtons();
+  try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ }
+  msg('New part started. The previous model is gone from this browser; Open a saved file to get it back.');
+};
 $('imp').onclick = () => ($('impfile') as HTMLInputElement).click();
 ($('impfile') as HTMLInputElement).onchange = async (e) => {
   const el = e.target as HTMLInputElement; const f = el.files?.[0]; el.value = '';
