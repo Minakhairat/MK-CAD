@@ -46,6 +46,24 @@ let tD60 = false; try { draftV(60); } catch (e) { tD60 = /between -50 and 50/.te
 let tDc = false; try { buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], depth: 10 }, { kind: 'draft', sketch: [], depth: 5 }]); } catch (e) { tDc = /no flat side faces/.test((e as Error).message); } if (!tDc) { console.error('FAIL draft with only curved side faces should be rejected'); process.exit(1); } console.log('ok draft on a cylinder is refused, not silently ignored');
 let tDn = false; try { buildBodies(R, [{ kind: 'draft', sketch: [], depth: 5 }]); } catch (e) { tDn = /needs an existing solid/.test((e as Error).message); } if (!tDn) { console.error('FAIL draft without a body'); process.exit(1); } console.log('ok draft without a body rejected');
 near(draftV(5), frustumV(40, 30, 10, tanA(5)), 0.5, 'draft still works after the rejected drafts in this process');
+// Taper on Extrude: the end away from the sketch plane is the profile offset by height*tan(angle), joined with straight sides
+const tpv = (deg: number, extra: Partial<Spec> = {}) => V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10, taper: deg, ...extra }]));
+near(tpv(5), frustumV(40, 30, 10, tanA(5)), 0.5, 'taper 5 deg on the 40x30x10 plate matches the frustum formula');
+let tpNeg = false; try { tpv(-5); } catch (e) { tpNeg = /only a positive angle/.test((e as Error).message); } if (!tpNeg) { console.error('FAIL negative taper should be refused'); process.exit(1); } console.log('ok negative taper refused (an outward offset would round the corners)');
+const R2t = 10 - 10 * tanA(5);
+near(V(buildBodies(R, [{ kind: 'extrude', sketch: [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], depth: 10, taper: 5 }])), (Math.PI / 3) * 10 * (100 + 10 * R2t + R2t * R2t), 0.01, 'taper 5 deg on a circle r10 is an exact cone');
+const tpFlip = buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10, taper: 5, dir: 'flip' }]);
+near(V(tpFlip), frustumV(40, 30, 10, tanA(5)), 0.5, 'taper with Flip keeps the sketch-plane end and shrinks the far end');
+near(tpFlip[0].boundingBox.bounds[0][2], -10, 1e-6, 'flip taper still spans z -10 to 0');
+const t10 = tanA(10), Ac1 = 100, Ac2 = (10 - 2 * 10 * t10) ** 2;
+near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(10, 10, 20, 20)], depth: 10, taper: 10, op: 'cut' }])), 12000 - (10 / 3) * (Ac1 + Ac2 + Math.sqrt(Ac1 * Ac2)), 1, 'tapered cut removes a frustum');
+const tpRej = (nm2: string, spec: Spec, re: RegExp) => { let hit = false; try { buildBodies(R, [plate, spec]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL taper ' + nm2 + ' should be rejected'); process.exit(1); } console.log('ok taper ' + nm2 + ' rejected'); };
+tpRej('with Symmetric', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 5, dir: 'sym', op: 'cut' }, /Symmetric or Asymmetric/);
+tpRej('with Asymmetric', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 5, dir: 'asym', op: 'cut' }, /Symmetric or Asymmetric/);
+tpRej('with Through All', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 5, op: 'cut', thru: true }, /not available with Through All/);
+tpRej('at 90 deg', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 90 }, /between 0.01 and 80/);
+tpRej('with a hole in the profile', { kind: 'extrude', sketch: [rect(0, 0, 40, 30), { t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 10, taper: 5 }, /single closed profile/);
+tpRej('too large for the profile', { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, taper: 60 }, /too large|vanish|failed/i);
 let tNo = false; try { buildBodies(R, [plate, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }, { kind: 'chamfer', sketch: [], depth: 1, edges: 'top' }, { kind: 'shell', sketch: [], depth: 1.5, edges: 'top' }]); } catch (e) { tNo = /no effect/.test((e as Error).message); }
 console.log(tNo ? 'ok shell that the kernel cannot apply is reported, not silent' : 'NOTE shell after fillet+chamfer applied');
 // True arcs: half disc from a line + 3-point arc. A sampled arc would be ~0.1 mm3 off; exact arcs match pi*r^2/2*h.
