@@ -2,7 +2,7 @@
 // bounding box and the mesh volume against the part's own numbers. Also: a binary STL written by a separate script (the
 // format most client files use), the saved-file round trip, and a .obj with no faces (refused).
 import puppeteer from 'puppeteer-core';
-import { readFileSync, existsSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, rmSync, mkdirSync, readdirSync } from 'node:fs';
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const url = process.argv[2];
 const fixture = (n) => new URL('./fixtures/' + n, import.meta.url).pathname;
@@ -74,12 +74,22 @@ console.log('after reopen', JSON.stringify({ msg: (await txt('msg')).slice(0, 80
 ok('after save and reopen the OBJ body is still there with the same bounding box', near(bb2[1][0], bb0[1][0], 1e-3) && near(bb2[1][1], bb0[1][1], 1e-3));
 ok('after reopening the tree still names it as an OBJ mesh', /OBJ mesh\)/.test(await txt('tree')));
 
-// A binary STL, the format most client files use, written by a separate script with a header starting "solid".
-const bin = readFileSync(fixture('binary-cube.stl'));
+// A binary STL, the format most client files use, built here (not by MK CAD's exporter) with a header that starts with
+// the word "solid", so the reader has to decide by the file size and not by the first bytes.
+const bin = (() => {
+  const s = 10, v = (x, y, z) => [x * s, y * s, z * s], quad = (a, b, c, d) => [[a, b, c], [a, c, d]];
+  const tris = [quad(v(0, 0, 0), v(1, 0, 0), v(1, 1, 0), v(0, 1, 0)), quad(v(0, 0, 1), v(0, 1, 1), v(1, 1, 1), v(1, 0, 1)), quad(v(0, 0, 0), v(0, 0, 1), v(1, 0, 1), v(1, 0, 0)), quad(v(0, 1, 0), v(1, 1, 0), v(1, 1, 1), v(0, 1, 1)), quad(v(0, 0, 0), v(0, 1, 0), v(0, 1, 1), v(0, 0, 1)), quad(v(1, 0, 0), v(1, 0, 1), v(1, 1, 1), v(1, 1, 0))].flat();
+  const buf = Buffer.alloc(84 + tris.length * 50);
+  const hdr = Buffer.from('solid binary cube, written by a separate script, not by MK CAD');
+  hdr.copy(buf, 0); buf.fill(0x20, hdr.length, 80); buf.writeUInt32LE(tris.length, 80);
+  tris.forEach((t, i) => t.forEach((p, j) => { const o = 84 + i * 50 + 12 + j * 12; buf.writeFloatLE(p[0], o); buf.writeFloatLE(p[1], o + 4); buf.writeFloatLE(p[2], o + 8); }));
+  return buf;
+})();
+const binPath = DL + '/binary-cube.stl'; writeFileSync(binPath, bin);
 console.log('binary fixture', JSON.stringify({ bytes: bin.length, head: bin.subarray(0, 12).toString('latin1'), tris: bin.readUInt32LE(80) }));
-ok('the binary fixture is a binary STL that starts with the word solid (so the size must decide, not the header)', /^solid/.test(bin.subarray(0, 12).toString('latin1')) && bin.length === 84 + bin.readUInt32LE(80) * 50);
+ok('the binary file built here starts with the word solid and is exactly 84 + 50 x triangles bytes', /^solid/.test(bin.subarray(0, 12).toString('latin1')) && bin.length === 84 + bin.readUInt32LE(80) * 50);
 await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'networkidle0' }); await w(1200);
-await upload(fixture('binary-cube.stl'), 8000);
+await upload(binPath, 8000);
 const m3 = await txt('msg'); console.log('binary msg', m3.slice(0, 300));
 ok('a binary STL from another writer is imported', /Imported binary-cube\.stl/.test(m3));
 ok('it is read as binary, not as text', /\(binary STL\)/.test(m3) && /12 triangles/.test(m3));
