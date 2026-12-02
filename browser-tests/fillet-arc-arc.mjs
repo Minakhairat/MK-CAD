@@ -55,5 +55,9 @@ const J=(x,y)=>Math.min(d(x.a,y.a),d(x.a,y.b),d(x.b,y.a),d(x.b,y.b));
 ok('fillet end joins arc 1 and arc 2',J(A[2],A[0])<1e-6&&J(A[2],A[1])<1e-6);
 await key('z');ok('Undo restores the two original arcs exactly',JSON.stringify(await arcsF())===before);
 await key('y');ok('Redo re-applies the fillet',(await arcsF()).length===3);
-// huge radius on a short corner: refuse with message, nothing added
+// The Fillet tooltip must not claim arc-arc is missing: it works (the checks above), so the text has to say so.
+const tip = await p.$eval('[data-tool="sfil"]', (e) => e.dataset.tt || e.getAttribute('title') || '');
+console.log('fillet tooltip', tip.slice(0, 120));
+ok('the Fillet tooltip no longer says arc-arc is not built', !/not built/i.test(tip));
+ok('the Fillet tooltip names the two-arc case', /two arcs/i.test(tip));
 await b.close();process.exit(bad);
