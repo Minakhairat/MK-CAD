@@ -33,3 +33,10 @@ export function setTouchHint(mode: string): void {
     ? 'One finger: draw or pick · two fingers: pinch to zoom, drag to pan'
     : 'One finger: orbit · two fingers: pinch to zoom, drag to pan';
 }
+
+// Typing in the exact-size boxes scrolls the ribbon to the far right so the boxes stay visible. Once the shape is placed or the sketch ends, bring the tools back into view instead of leaving a half-cut group on the left.
+document.addEventListener('click', (e) => {
+  const t = e.target as Element | null;
+  if (!t || !t.closest || !t.closest('#addnum, #finish, #cancelsk')) return;
+  setTimeout(() => { const r = document.getElementById('ribbon'); if (r) r.scrollLeft = 0; }, 30);
+});
