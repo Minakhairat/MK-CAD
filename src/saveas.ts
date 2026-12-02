@@ -4,9 +4,9 @@ const EXT = '.cadlite.json';
 export function fileNameFrom(raw: string | null): string | null {
   if (raw === null) return null;
   let s = raw.trim().replace(/\.cadlite\.json$/i, '').replace(/\.json$/i, '');
-  s = s.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim();
+  s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').replace(/[. ]+$/, '').trim();
   if (!s || /^_+$/.test(s)) return null;
-  return s.slice(0, 80) + EXT;
+  return Array.from(s).slice(0, 80).join('') + EXT;
 }
 export function setupSaveAs(btn: HTMLElement | null, serialize: () => string, say: (m: string) => void): void {
   if (!btn) return;
