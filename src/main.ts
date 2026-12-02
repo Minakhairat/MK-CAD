@@ -7,6 +7,7 @@ import { installViewerTools } from './viewer-tools';
 import { toOBJ, toSTEP, toDXF } from './exporters';
 import { importMeshFile, meshGeometry, isMeshImport, STEP_MESH_REFUSAL, MESH_MIX_REFUSAL, type MeshFeature } from './mesh-feature';
 import { setupTouch, setTouchHint } from './touch-ui';
+import { setupSaveAs } from './saveas';
 import { physView, boxOfPositions, type Phys } from './phys-card';
 import { solveSketch, solveCircleSketch, dofSketch, redundantSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
 import { LINE_KINDS } from './solver-core';
@@ -1898,6 +1899,7 @@ async function load(text: string) {
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); };
+setupSaveAs(document.getElementById('saveas'), serialize, msg);
 $('open').onclick = () => $('file').click();
 // New part: clears the model in this browser. It asks first, because the autosave holds the only copy
 // unless the user saved a file.
