@@ -1,6 +1,12 @@
 name: Deploy website
 on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read, pages: write, id-token: write }
+# One deployment at a time. Two pushes close together used to start two deploys at once and GitHub Pages
+# rejected the second with "in progress deployment" (400), so that run reported failure while the site
+# still showed the previous build. Queued runs wait instead, and the newest commit deploys last.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
