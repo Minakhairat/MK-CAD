@@ -151,7 +151,7 @@ async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   if (ac.length) { const arcs = sketch.filter((e) => e.t === 'arc') as unknown as { a: P; b: P; m: P }[]; solveArcs((await getW()) as never, lines, arcs, ac.map((c) => ({ k: 'tanla' as const, arc: c.l as never, l: c.m as never })) as never); }
   const cc = all.filter((c) => !LINE_KINDS.includes(c.k) && (c.k as string) !== 'tanla' && (c.k as string) !== 'aconc' && (c.k as string) !== 'aeqr' && (c.k as string) !== 'aend' && !PT_KINDS.includes(c.k as string));
   const circles = sketch.filter((e) => e.t === 'circle') as unknown as { c: P; r: number }[];
-  // A typed radius or diameter is fixed for the solver, so tangency moves the circle.
+  // A typed radius is fixed for the solver, so tangency moves the circle.
   const dimRads = dims.filter((d) => d.e.t === 'circle' && ((d.w as string) === 'rad' || (d.w as string) === 'dia')).map((d) => ({ k: 'rad' as const, c: d.e as never, v: (d.v ?? 0) / 2 }));
   if (!cc.length && !dimRads.length) return;
   await solveCircleSketch(lines, circles, [...cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })), ...dimRads] as never, tangentHolds(circles) as never);
@@ -294,12 +294,13 @@ function snapTarget(w: P): P | null { const lim = (10 * devicePixelRatio) / cam.
   for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) { const p = ls[i], q = ls[j]; const r = { x: p.b.x - p.a.x, y: p.b.y - p.a.y }, s2 = { x: q.b.x - q.a.x, y: q.b.y - q.a.y }; const den = r.x * s2.y - r.y * s2.x; if (Math.abs(den) < 1e-12) continue; const tt = ((q.a.x - p.a.x) * s2.y - (q.a.y - p.a.y) * s2.x) / den, uu = ((q.a.x - p.a.x) * r.y - (q.a.y - p.a.y) * r.x) / den; if (tt > 1e-9 && tt < 1 - 1e-9 && uu > 1e-9 && uu < 1 - 1e-9) tryP({ x: p.a.x + tt * r.x, y: p.a.y + tt * r.y }); }
   return best; }
 let pan: { x: number; y: number } | null = null;
+const cap = (id: number) => { try { sk.setPointerCapture(id); } catch { /* the pointer is already gone: the tap still counts */ } };
 sk.addEventListener('pointerdown', (e) => {
   if (e.button === 2) return; // right click opens the Inventor-style OK / Cancel menu
   if ((tool === 'select' || tool === 'none') && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const r0 = sk.getBoundingClientRect(); const d0 = dimLabelHit((e.clientX - r0.left) * devicePixelRatio, (e.clientY - r0.top) * devicePixelRatio); if (d0) { openDimBox(d0.e, d0.w, d0.pos); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; } }
-  if (drag && (tool === 'rect' || tool === 'circle')) { sk.setPointerCapture(e.pointerId); drag.cur = pt(e); const c = current(); if (c) { sketch.push(c); drag = null; draw(); props(); dimAfterDraw(c); return; } drag = null; draw(); props(); return; } // second click commits (lesson: click, move, click)
+  if (drag && (tool === 'rect' || tool === 'circle')) { cap(e.pointerId); drag.cur = pt(e); const c = current(); if (c) { sketch.push(c); drag = null; draw(); props(); dimAfterDraw(c); return; } drag = null; draw(); props(); return; } // second click commits (lesson: click, move, click)
   if (e.button === 1 || e.shiftKey) { pan = { x: e.clientX, y: e.clientY }; return; }
-  sk.setPointerCapture(e.pointerId); const p = pt(e); const pr = ptRaw(e);
+  cap(e.pointerId); const p = pt(e); const pr = ptRaw(e);
   if (tool === 'select') { winA = null; winB = null; const had = pickEnt(pr, e.ctrlKey || e.metaKey); if (!had) { winA = pr; winB = pr; winPx = { x: e.clientX, y: e.clientY }; } return; }
   if (tool === 'crad') {
     const cir = ringHit(pr); if (!cir) { msg("Click a circle's outline to pin its radius."); return; }
@@ -1335,7 +1336,7 @@ function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
   if (k < 0) return 'That face is not parallel to the X, Y or Z plane (it is curved or slanted). Only flat faces parallel to the X, Y or Z planes can be sketched on for now.';
   const v0 = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute, h.face.a).applyMatrix4(mesh.matrixWorld);
   const c = Math.round([v0.x, v0.y, v0.z][k] * 1e5) / 1e5; const sgn = [n.x, n.y, n.z][k] > 0 ? 1 : -1;
-  // plane normals: XY +Z, YZ +X, XZ -Y. A flipped plane has the opposite normal and world coordinate = -offset along it.
+  // plane normals: XY +Z, YZ +X, XZ -Y; a flipped plane reverses it.
   const plane: PlaneId = k === 2 ? 'XY' : k === 0 ? 'YZ' : 'XZ'; const base = k === 1 ? -1 : 1; const flip = sgn !== base;
   const off = (flip ? -1 : 1) * base * c;
   return { plane, off: off === 0 ? 0 : off, flip, text: `${'XYZ'[k]} = ${c} mm, facing ${sgn > 0 ? '+' : '-'}${'XYZ'[k]}` };
@@ -1989,7 +1990,7 @@ try { const t = localStorage.getItem('cadlite'); if (t) load(t); } catch { /* ig
 })();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
-// Touch: two fingers on the sketch pinch to zoom and drag to pan. One finger keeps placing points like a mouse click.
+// Touch: two fingers pinch to zoom and pan; one finger places points like a click.
 const tpts = new Map<number, { x: number; y: number }>(); let pinch: { d: number; mx: number; my: number } | null = null;
 const tinfo = () => { const a = [...tpts.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, mx: (a[0].x + a[1].x) / 2, my: (a[0].y + a[1].y) / 2 }; };
 let replaying = false; let held: { id: number; init: PointerEventInit; t: number } | null = null;
