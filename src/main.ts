@@ -1821,7 +1821,7 @@ $('supft').onclick = async () => {
 };
 $('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); };
 $('undo').onclick = async () => {
-  if (!features.length) return;
+  if (!features.length) { msg('Nothing to undo.'); return; }
   const last = features[features.length - 1];
   keepRedo = true; const okU = await applyFeatures(features.slice(0, -1)); keepRedo = false;
   if (!okU) return;
@@ -1898,7 +1898,7 @@ async function load(text: string) {
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
-$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); };
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); msg('Saved part.cadlite.json. Your browser puts it in its download location.'); };
 setupSaveAs(document.getElementById('saveas'), serialize, msg);
 $('open').onclick = () => $('file').click();
 // New part: clears the model in this browser. It asks first, because the autosave holds the only copy
