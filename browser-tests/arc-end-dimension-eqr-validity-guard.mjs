@@ -62,8 +62,8 @@ ok('H2 arc unchanged and only aend stored',JSON.stringify((await arcs())[0])===J
 // H3: Tangent on a joined arc: curve validity (circle through a,b,m is tangent to the line, end on the line end)
 await mkSk();
 await a.tool('ccoin');await a.click(0,10);await a.click(30,10);await w(1500);
-await a.tool('line');await a.click(5,20);await a.click(25,25);await p.keyboard.press('Escape');await w(200);
-await a.tool('ctanarc');await a.click(10,0);await w(100);await a.click(15,22.5);await w(1800);
+await a.tool('line');await a.click(30,10);await a.click(45,25);await p.keyboard.press('Escape');await w(200);
+{const M=await p.evaluate(()=>{const e=window.__cad.sketchNow().find(e=>e.t==='arc');return [e.m.x,e.m.y]});await a.tool('ctanarc');await a.click(M[0],M[1]);}await w(100);await a.click(37.5,17.5);await w(1800);
 {const T=(await arcs())[0],LL=await lns();const f=fit(T);const dl=distLine(f,LL[1]);console.log('H3',JSON.stringify(T),JSON.stringify(LL),f.r,dl);
 ok('H3 Tangent applied',/Tangent applied/.test(await a.msg()));
 ok('H3 curve validity: the arc circle is tangent to the line (centre to line distance '+dl.toFixed(6)+' equals radius '+f.r.toFixed(6)+')',Math.abs(dl-f.r)<1e-4*Math.max(1,f.r));
