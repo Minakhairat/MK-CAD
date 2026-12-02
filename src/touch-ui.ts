@@ -1,9 +1,11 @@
 // Touch UI for a phone: an in-app number keypad for the dimension box, so the OS keyboard never covers the model, and
 // the one-line gesture hint. Nothing here changes typing on a desktop: the keypad only appears on a coarse pointer.
+import { setupNumpad } from './numpad';
 const coarse = () => window.matchMedia('(pointer: coarse)').matches;
 
 /** Wire the keypad buttons to the dimension field. On a touch device the field is read-only, so no OS keyboard opens. */
 export function setupTouch(input: HTMLInputElement): void {
+  setupNumpad();
   const pad = document.getElementById('keypad');
   if (!pad) return;
   if (coarse()) { input.readOnly = true; input.inputMode = 'none'; pad.style.display = 'grid'; }
