@@ -49,13 +49,12 @@ await a.tool('line');await a.click(20,0);await a.click(10,0);await p.keyboard.pr
 await a.tool('ccoin');await a.click(0,10);await a.click(20,0);await w(1500);
 await a.tool('dim');await a.click(15,0);await typ('12');await w(1500);
 const J0=[(await arcs())[0],(await lns())[0]];console.log('J1 after dim',JSON.stringify(J0),await a.msg());
-await p.$eval('#finish',e=>e.click());await w(800);
-{const e1=await p.$$eval('button',bs=>bs.filter(x=>/Extrude/.test(x.textContent)).map(x=>x.id));await p.$eval('#'+e1[0],e=>e.click());await w(400);await p.$eval('#depth',(e,v)=>e.value=v,'5');await p.$eval('#dok',e=>e.click());await w(2500);}
+// an arc plus one line is an open profile, so Extrude refuses it by design; save the sketch in progress instead
 const file=await save(p,'aend-dim.json');p=await open(file);a=api(p);
-await p.evaluate(()=>{const n=[...document.querySelectorAll('#tree .node')].find(x=>/Sketch1/.test(x.textContent)&&x.ondblclick);n.ondblclick(new MouseEvent('dblclick'))});await w(1500);
+await p.evaluate(()=>{const n=[...document.querySelectorAll('#tree .node')].find(x=>/not used yet/.test(x.textContent));if(!n)throw new Error('the reopened part has no pending sketch node');n.ondblclick(new MouseEvent('dblclick'))});await w(1500);
 const J1=[(await arcs())[0],(await lns())[0],await a.C()];console.log('J1 reopened',JSON.stringify(J1));
 ok('J1 the dimension changed the line (length '+Math.hypot(J0[1][2]-J0[1][0],J0[1][3]-J0[1][1]).toFixed(3)+') and the arc end followed',Math.abs(Math.hypot(J0[1][2]-J0[1][0],J0[1][3]-J0[1][1])-12)<1e-3&&near(J0[0][2],J0[1][0])&&near(J0[0][3],J0[1][1]));
-ok('J1 after extrude, save and reopen: same coordinates, relation kept',JSON.stringify(J1[0])===JSON.stringify(J0[0])&&JSON.stringify(J1[1])===JSON.stringify(J0[1])&&J1[2].includes('aend'));
+ok('J1 after save and reopen: same coordinates, relation kept',JSON.stringify(J1[0])===JSON.stringify(J0[0])&&JSON.stringify(J1[1])===JSON.stringify(J0[1])&&J1[2].includes('aend'));
 // K1: Equal R stored FIRST, then the join: guard must trigger and restore all three points
 await mkSk();
 await a.tool('circle');await a.click(40,30);await a.click(45,30);await w(300);
