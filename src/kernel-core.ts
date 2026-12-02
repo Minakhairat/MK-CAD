@@ -454,10 +454,29 @@ let planeAt: (z: number) => unknown = () => null;
 let mkPlane: (name: string, off: number) => unknown = () => null;
 let isValidSolid: (s: Replicad.Shape3D) => boolean = () => true;
 const T = 1e-6;
-/** The straight edges of a body that the picked world points sit on, so a picked edge can be handed to the kernel. */
+/** The edges of a body that the picked world points sit on, so a picked edge can be handed to the kernel. Every edge
+ * type is sampled along its length (a line, a circle, an arc, a spline), so a hole rim or a cylinder rim can be picked
+ * as well as a straight edge. */
 function edgesNear(b: Replicad.Shape3D, picks: number[][]): any[] {
-  const dist = (e: any, p: number[]) => { const a = e.startPoint, c = e.endPoint; const L2 = (c.x - a.x) ** 2 + (c.y - a.y) ** 2 + (c.z - a.z) ** 2; if (!(L2 > 1e-12)) return 1e9; let t = ((p[0] - a.x) * (c.x - a.x) + (p[1] - a.y) * (c.y - a.y) + (p[2] - a.z) * (c.z - a.z)) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(a.x + t * (c.x - a.x) - p[0], a.y + t * (c.y - a.y) - p[1], a.z + t * (c.z - a.z) - p[2]); };
-  return (b.edges as any[]).filter((e) => e.geomType === 'LINE' && picks.some((p) => dist(e, p) < 0.4));
+  const near = (e: any, p: number[]) => {
+    if (e.geomType === 'LINE') { // exact point-to-segment distance
+      const a = e.startPoint, c = e.endPoint; const L2 = (c.x - a.x) ** 2 + (c.y - a.y) ** 2 + (c.z - a.z) ** 2;
+      if (!(L2 > 1e-12)) return false;
+      let t = ((p[0] - a.x) * (c.x - a.x) + (p[1] - a.y) * (c.y - a.y) + (p[2] - a.z) * (c.z - a.z)) / L2;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(a.x + t * (c.x - a.x) - p[0], a.y + t * (c.y - a.y) - p[1], a.z + t * (c.z - a.z) - p[2]) < 0.4;
+    }
+    // Curves: sample the edge into a polyline and measure to the segments, not just to the sample points, so the
+    // answer does not depend on where the click landed between samples.
+    const pts: number[][] = [];
+    for (let i = 0; i <= 32; i++) { try { const q: any = e.pointAt(i / 32); pts.push([q.x, q.y, q.z]); } catch { /* skip */ } }
+    const seg = (a: number[], c: number[]) => { const L2 = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2 + (c[2] - a[2]) ** 2; if (!(L2 > 1e-12)) return Math.hypot(a[0] - p[0], a[1] - p[1], a[2] - p[2]); let t = ((p[0] - a[0]) * (c[0] - a[0]) + (p[1] - a[1]) * (c[1] - a[1]) + (p[2] - a[2]) * (c[2] - a[2])) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(a[0] + t * (c[0] - a[0]) - p[0], a[1] + t * (c[1] - a[1]) - p[1], a[2] + t * (c[2] - a[2]) - p[2]); };
+    let best = 1e9;
+    for (let i = 1; i < pts.length; i++) { const d = seg(pts[i - 1], pts[i]); if (d < best) best = d; }
+    if (pts.length === 1) best = Math.hypot(pts[0][0] - p[0], pts[0][1] - p[1], pts[0][2] - p[2]);
+    return best < 0.4;
+  };
+  return (b.edges as any[]).filter((e) => picks.some((p) => near(e, p)));
 }
 /** The flat faces of a body that the picked world points sit on (measured to the face plane). */
 function facesNear(b: Replicad.Shape3D, picks: number[][]): any[] {
