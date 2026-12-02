@@ -55,5 +55,5 @@ await p.screenshot({path:'/tmp/fil-arc.png'});
 await p.keyboard.down('Control');await p.keyboard.press('z');await p.keyboard.up('Control');await w(300);
 const u=await full();ok('undo returns the pre-fillet sketch ('+u.length+' entities)',JSON.stringify(u)===JSON.stringify(before));
 // chamfer on an arc corner stays refused
-await a.tool('sch1');await a.click(10,0);await w(200);console.log(await a.msg());ok('chamfer at a line-arc corner is refused',/not a corner|two lines/i.test(await a.msg()));
+await a.tool('sch1');await a.click(10,0);await w(200);console.log(await a.msg());ok('chamfer at a line-arc corner is offered (it asks for the distance; the full check is in chamfer-arc.mjs)',/Chamfer distance/i.test(await a.msg()));
 await b.close();process.exit(bad);
