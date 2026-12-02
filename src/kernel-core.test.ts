@@ -527,3 +527,13 @@ near(draftPick('XY', [[40, 15, 5]]), 12000 - 0.5 * 10 * (10 * Math.tan(5 * Math.
 near(draftPick('XZ', [[20, -5, 30]]), 12000 - 0.5 * 10 * (10 * Math.tan(5 * Math.PI / 180)) * 40, 0.01, 'draft 5 deg on one picked side face of an XZ plate removes exactly one wedge');
 { let hit = false; try { draftPick('XY', [[20, 15, 10]]); } catch (e) { hit = /horizontal/.test((e as Error).message); } if (!hit) { console.error('FAIL Draft on a picked horizontal face must be refused with the reason'); process.exit(1); } console.log('ok Draft on a picked horizontal face is refused (nothing to tilt)'); }
 { let hit = false; try { draftPick('XY', [[200, 200, 200]]); } catch (e) { hit = /flat face/.test((e as Error).message); } if (!hit) { console.error('FAIL Draft on a picked point off every face must be refused'); process.exit(1); } console.log('ok Draft on a point that sits on no face is refused'); }
+// Revolve with Join / Cut / Intersect (the plan used to say "New Solid only"). The revolve sweeps the profile around
+// the world Z axis through the origin: profile x is the radius, profile y is the height along Z.
+// Profile x 5..10, y -5..15 on the 12000 plate: the part inside the plate is a quarter of the annulus (x>0, y>0)
+// over the plate's 10 mm thickness = 0.25 * pi * (100 - 25) * 10 = 589.049.
+const revProf = [rect(5, -5, 10, 15)];
+const revOp = (op: 'cut' | 'join' | 'intersect') => V(buildBodies(R, [plate, { kind: 'revolve', sketch: revProf, depth: 10, op }]));
+near(revOp('cut'), 12000 - 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Cut removes exactly the quarter annulus inside the plate');
+near(revOp('join'), 12000 + Math.PI * 75 * 20 - 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Join adds the tube minus the part already inside the plate');
+near(revOp('intersect'), 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Intersect keeps only the shared quarter annulus');
+near(V(buildBodies(R, [plate, { kind: 'revolve', sketch: revProf, depth: 10 }])), 12000 + Math.PI * 75 * 20, 0.01, 'Revolve + New Solid still adds a separate tube');
