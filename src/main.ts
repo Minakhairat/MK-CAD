@@ -10,7 +10,7 @@ import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
 import { computeBodies, stepOf, loadKernel, importStepText, exactProps, Body as KBody } from './kernel';
 import type { Spec } from './kernel-core';
-import { textRects } from './textfont';
+import { textShapes } from './textfont';
 import { parseDxf } from './dxf-import';
 import { Tf, transformEntity, offsetEntity, moveTf, rotateTf, mirrorTf, scaleEntity, stretchEntity, isPt, PointE, arcConcentric, arcEqualRadius, arcConstraintNote, pointEndStep, parsePointList } from './sketch-ops';
 import { arcDof, type ArcRel } from './arc-dof';
@@ -1429,9 +1429,10 @@ const insImg = document.getElementById('insimg'); if (insImg) insImg.onclick = (
 };
 const insTxt = document.getElementById('instxt'); if (insTxt) insTxt.onclick = () => {
   if (mode !== 'sketch') { msg('Text: start or open a sketch first.'); return; }
-  const t = window.prompt('Text: type the text (A-Z, 0-9, space, - and .). It is built from a simple block font, not a TrueType font.'); if (t === null) return;
+  const t = window.prompt('Text: type the text (A-Z, 0-9, space, . , - / ( ) +). Single-stroke font, not a TrueType font.', 'MK CAD'); if (t === null) return;
   const hs = window.prompt('Text: letter height in mm', '10'); if (hs === null) return; const h = parseFloat(hs);
-  try { const rs = textRects(t, 0, 0, h); ck(); for (const q of rs) sketch.push({ t: 'rect', a: { x: q.x0, y: q.y0 }, b: { x: q.x1, y: q.y1 } } as unknown as Entity); props(); draw(); msg(`Text "${t.toUpperCase()}" added at the origin as ${rs.length} closed rectangles (block font). Select and Move them to place the text.`); } catch (er) { msg((er as Error).message); }
+  const ss = window.prompt('Text: line thickness in mm', String(+Math.max(0.35, (isFinite(h) ? h : 10) * 0.16).toFixed(2))); if (ss === null) return;
+  try { const es = textShapes(t, { height: h, stroke: parseFloat(ss) }); ck(); for (const e of es) sketch.push(e); props(); draw(); msg(`Text "${t.toUpperCase()}" added at the origin: ${es.length} closed shapes, each stroke one outline. Extrude builds the letters; the inside of a letter stays empty. Select and Move them to place the text. Single-stroke font, not a TrueType font.`); } catch (er) { msg((er as Error).message); }
 };
 const insPts = document.getElementById('inspts'); if (insPts) insPts.onclick = () => {
   if (mode !== 'sketch') { msg('Insert Points: start or open a sketch first.'); return; }
