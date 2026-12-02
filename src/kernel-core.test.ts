@@ -537,3 +537,14 @@ near(revOp('cut'), 12000 - 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Cut remove
 near(revOp('join'), 12000 + Math.PI * 75 * 20 - 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Join adds the tube minus the part already inside the plate');
 near(revOp('intersect'), 0.25 * Math.PI * 75 * 10, 0.01, 'Revolve + Intersect keeps only the shared quarter annulus');
 near(V(buildBodies(R, [plate, { kind: 'revolve', sketch: revProf, depth: 10 }])), 12000 + Math.PI * 75 * 20, 0.01, 'Revolve + New Solid still adds a separate tube');
+// Picking a curved edge (a cylinder rim, a hole rim) for Fillet and Chamfer. Only straight edges used to match, and
+// clicking a rim said "none of the picked points landed on an edge", which was false.
+const rimCut = (a: number, f: number) => { const A = f * f - Math.PI * f * f / 4; const rc = (f * f * (a - f / 2) - (Math.PI * f * f / 4) * (a - f + 4 * f / (3 * Math.PI))) / A; return 2 * Math.PI * rc * A; };
+const cyl: Spec = { kind: 'extrude', sketch: [{ t: 'circle', c: { x: 0, y: 0 }, r: 10 }], depth: 20 };
+near(V(buildBodies(R, [cyl])), Math.PI * 100 * 20, 0.01, 'the test cylinder is pi * 100 * 20');
+near(V(buildBodies(R, [cyl, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked', epick: [[10, 0, 20]] }])), Math.PI * 100 * 20 - rimCut(10, 2), 0.02, 'fillet r2 on the picked top rim of a cylinder removes one quarter-round ring');
+near(V(buildBodies(R, [cyl, { kind: 'chamfer', sketch: [], depth: 2, edges: 'picked', epick: [[0, 10, 20]] }])), Math.PI * 100 * 20 - 2 * Math.PI * (10 - 2 / 3) * 2, 0.02, 'chamfer 2 on the picked top rim removes the 2x2 ring');
+// A hole rim is the same quarter-round shape at the hole radius, and the pick does not have to sit exactly on a sample.
+const rimCutIn = (a: number, f: number) => { const A = f * f - Math.PI * f * f / 4; const rc = (f * f * (a + f / 2) - (Math.PI * f * f / 4) * (a + f - 4 * f / (3 * Math.PI))) / A; return 2 * Math.PI * rc * A; };
+near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 10, op: 'cut' }, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked', epick: [[24.9518, 15.9802, 10]] }])), 12000 - Math.PI * 25 * 10 - rimCutIn(5, 2), 0.02, 'fillet r2 on a picked hole rim removes the same quarter-round ring at the hole radius');
+{ let hit = false; try { buildBodies(R, [cyl, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked', epick: [[100, 100, 100]] }]); } catch (e) { hit = /landed on an edge/.test((e as Error).message); } if (!hit) { console.error('FAIL a point on no edge of a cylinder must be refused'); process.exit(1); } console.log('ok a point that sits on no edge of a cylinder is refused'); }
