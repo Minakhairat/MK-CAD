@@ -89,10 +89,22 @@ function applyArcRels() {
 }
 let dofRed = 0; let dofVal: number | null = null, dofSeq = 0, dofFixed = new Set<L>();
 let dofCircFixed = new Set<Entity>(), dofCircSeq = 0;
+const keepTanRadius = () => { const e2 = document.getElementById('tkeep') as HTMLInputElement | null; return e2 ? e2.checked : true; };
+/** The Tangent default: a circle that is tangent to a line or to another circle keeps its radius, so it slides onto the shape instead of resizing. Skipped for a circle whose radius is typed (a radius/diameter dimension) or set by an Equal-radius relation, because those set the radius on purpose. Unticking the sketch panel's box gives the older behaviour back: the circle may resize. */
+function tangentHolds(cs: { c: P; r: number }[]): { c: P; r: number }[] {
+  if (!keepTanRadius()) return [];
+  const out: { c: P; r: number }[] = [];
+  for (const c of cs) { const e2 = c as unknown as Entity;
+    const tan = cons.some((k) => ((k.k as string) === 'tanlc' || (k.k as string) === 'tancc') && (k.l === e2 || k.m === e2));
+    const sized = dims.some((d) => d.e === e2 && ((d.w as string) === 'rad' || (d.w as string) === 'dia'));
+    const eq = cons.some((k) => (k.k as string) === 'eqr' && (k.l === e2 || k.m === e2));
+    if (tan && !sized && !eq) out.push(c); }
+  return out;
+}
 function refreshCircDof() { const cs = sketch.filter((e) => e.t === 'circle') as unknown as { c: P; r: number }[]; const n = ++dofCircSeq; const set = (nm: Set<Entity>) => { const same = nm.size === dofCircFixed.size && [...nm].every((x) => dofCircFixed.has(x)); if (!same) { dofCircFixed = nm; draw(); } };
   const cc = cons.filter((c) => ['tanlc', 'tancc', 'conc', 'eqr', 'rad'].includes(c.k as string)); if (!cs.length || !cc.length) { set(new Set()); return; }
   const ls = sketch.filter((e) => e.t === 'line') as L[];
-  dofCircleMarks(ls, cs, cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: c.l as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })) as never).then((mk) => { if (n !== dofCircSeq) return; const nm = new Set<Entity>(); cs.forEach((c, i) => { if (mk[i]) nm.add(c as unknown as Entity); }); set(nm); }, () => set(new Set())); }
+  dofCircleMarks(ls, cs, cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: c.l as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })) as never, tangentHolds(cs) as never).then((mk) => { if (n !== dofCircSeq) return; const nm = new Set<Entity>(); cs.forEach((c, i) => { if (mk[i]) nm.add(c as unknown as Entity); }); set(nm); }, () => set(new Set())); }
 function arcDofText(): { t: string; ok: boolean } | null {
   const arcs = sketch.filter((e) => e.t === 'arc') as Extract<Entity, { t: 'arc' }>[]; if (!arcs.length) return null;
   const rels: ArcRel[] = [];
@@ -141,7 +153,7 @@ async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   // A typed radius or diameter is a fixed radius for the solver, so a tangent constraint moves the circle instead of losing the tangency.
   const dimRads = dims.filter((d) => d.e.t === 'circle' && ((d.w as string) === 'rad' || (d.w as string) === 'dia')).map((d) => ({ k: 'rad' as const, c: d.e as never, v: (d.v ?? 0) / 2 }));
   if (!cc.length && !dimRads.length) return;
-  await solveCircleSketch(lines, circles, [...cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })), ...dimRads] as never);
+  await solveCircleSketch(lines, circles, [...cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })), ...dimRads] as never, tangentHolds(circles) as never);
 }
 const ringHit = (pr: P) => { let best: Extract<Entity, { t: 'circle' }> | null = null, bd = (10 * devicePixelRatio) / cam.s; for (const e of sketch) if (e.t === 'circle') { const d = Math.abs(Math.hypot(pr.x - e.c.x, pr.y - e.c.y) - e.r); if (d < bd) { bd = d; best = e; } } return best; };
 let cirPick: Entity | null = null;
@@ -328,13 +340,14 @@ sk.addEventListener('pointerdown', (e) => {
     if (tool === 'ctan' && !cir) { let bd = (10 * devicePixelRatio) / cam.s; for (const e of sketch) if (e.t === 'line') { const d = dseg(pr, e.a, e.b); if (d < bd) { bd = d; ln = e; } } }
     const hit: Entity | null = cir ?? ln; const need = tool === 'ctan' ? 'a circle or a line' : 'a circle';
     if (!hit) { msg(`Click ${need} (click the circle's outline).`); return; }
-    if (!cirPick || !sketch.includes(cirPick)) { if (hit.t !== 'circle') { msg('Click the circle first, then the line or the second circle.'); return; } cirPick = hit; msg('Now click the second shape. The second shape stays where it is; the first circle moves (its centre and radius can change).'); return; }
+    if (!cirPick || !sketch.includes(cirPick)) { if (hit.t !== 'circle') { msg('Click the circle first, then the line or the second circle.'); return; } cirPick = hit; msg('Now click the second shape. The second shape stays where it is; the first circle moves onto it and keeps its radius (it slides)' + (keepTanRadius() ? '.' : ', unless the radius has to change: the "Tangent keeps the circle radius" box is unticked.') ); return; }
     if (hit === cirPick) { msg('Pick a different second shape.'); return; }
     const first = cirPick; cirPick = null; if (hit.t === 'line' && tool !== 'ctan') { msg('This tool needs two circles.'); return; }
     const firstPinned = dims.some((d) => d.e === first && ((d.w as string) === 'dia' || (d.w as string) === 'rad'));
     const c: Con = { k: tool === 'ctan' ? (hit.t === 'line' ? 'tanlc' : 'tancc') : tool === 'cconc' ? 'conc' : 'eqr', l: first as unknown as L, m: hit as unknown as L };
+    const r0 = typeof (first as unknown as { r?: number }).r === 'number' ? (first as unknown as { r: number }).r : null;
     cons.push(c); msg('Solving...');
-    solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { msg(tool === 'ceqr' ? (firstPinned ? 'Constraint applied: the first circle keeps its typed radius, so the second circle took that radius.' : 'Constraint applied: the first circle took the second circle\'s radius.') : 'Constraint applied: the first circle was adjusted so it touches the second shape.'); props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== c); msg((er as Error).message); draw(); });
+    solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const rr = (first as unknown as { r?: number }).r; msg(tool === 'ceqr' ? (firstPinned ? 'Constraint applied: the first circle keeps its typed radius, so the second circle took that radius.' : 'Constraint applied: the first circle took the second circle\'s radius.') : 'Constraint applied: the first circle was adjusted so it touches the second shape' + (typeof rr === 'number' && r0 !== null ? (Math.abs(rr - r0) < 1e-6 ? ` and kept its radius (r = ${+rr.toFixed(4)} mm).` : ` and its radius changed from ${+r0.toFixed(4)} to ${+rr.toFixed(4)} mm.`) : '.')); props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== c); msg((er as Error).message); draw(); });
     return;
   }
   if (tool === 'ccoin') {
