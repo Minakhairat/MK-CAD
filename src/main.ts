@@ -1819,7 +1819,7 @@ $('supft').onclick = async () => {
   sel = i; rebuild(); tree(); refreshButtons();
   msg(`${featName(features[i])} ${i + 1} ${on ? 'suppressed: the part is rebuilt without it' : 'unsuppressed: it is built again'}.`);
 };
-$('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); };
+$('delft').onclick = async () => { if (sel === null) return; const i = sel; const next = features.filter((_, k) => k !== i); if (!(await applyFeatures(next))) return; sel = null; rebuild(); tree(); refreshButtons(); msg(`Deleted feature ${i + 1}.`); };
 $('undo').onclick = async () => {
   if (!features.length) { msg('Nothing to undo.'); return; }
   const last = features[features.length - 1];
