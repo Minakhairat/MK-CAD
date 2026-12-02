@@ -63,8 +63,8 @@ await p.click('#wacancel'); await w(300);
 ok('Cancel closes the dialog', !(await dlgShown()));
 
 // UCS stays visibly disabled, with the reason in its tooltip.
-ok('UCS is still disabled', await p.$eval('#ucs', (e) => e.disabled));
-ok('its tooltip says why', /sketch origin cannot be moved inside its plane/.test(await p.$eval('#ucs', (e) => e.title)));
+ok('UCS is enabled (it is a real tool now)', await p.$eval('#ucs', (e) => !e.disabled));
+ok('its tooltip is honest that no feature uses a UCS yet', /No feature uses a UCS yet/.test(await p.$eval('#ucs', (e) => e.title)));
 
 // Save and reopen, still the v1 format.
 const saved = await p.evaluate(() => window.__cad.serialize()); const d = JSON.parse(saved);
