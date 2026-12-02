@@ -2,6 +2,7 @@ import { createRequire } from 'module'; const require = createRequire(import.met
 import * as R from 'replicad';
 import { buildBodies, Spec } from './kernel-core';
 import { Entity, resolveLoops } from './geometry';
+import { textShapes } from './textfont';
 const init = require('replicad-opencascadejs');
 R.setOC(await init());
 const near = (a: number, b: number, tol: number, m: string) => { if (Math.abs(a - b) > tol) { console.error('FAIL', m, a, b); process.exit(1); } console.log('ok', m, a.toFixed(3)); };
@@ -24,6 +25,13 @@ near(V(ring), (400 - Math.PI * 16) * 5, 0.01, 'sketch with inner circle is a rin
 near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), rect(15, 15, 35, 35)], depth: 5 }])), 3875, 0.01, 'two overlapping squares fuse (union 775 mm2 x 5 mm)');
 near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), rect(10, 10, 30, 30)], depth: 5 }])), 3500, 0.01, 'overlapping squares whose corner lies inside the other still fuse');
 near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 40, 40), rect(5, 5, 35, 35), rect(10, 10, 30, 30)], depth: 5 }])), 5500, 0.01, 'three nested squares alternate solid, hole, solid');
+// Text: each stroke is one closed outline, so an extruded letter is exact. I is a single 2 mm stroke, 12 mm tall.
+near(V(buildBodies(R, [{ kind: 'extrude', sketch: textShapes('I', { height: 12, stroke: 2 }), depth: 3 }])), 2 * 12 * 3, 0.01, 'text I: one stroke extruded (2 x 12 x 3 = 72 mm3)');
+{ const t = textShapes('MK CAD', { height: 10, stroke: 1.6 }); const v = V(buildBodies(R, [{ kind: 'extrude', sketch: t, depth: 2 }]));
+  if (!(v > 0)) { console.error('FAIL text MK CAD extruded nothing'); process.exit(1); }
+  const bs = buildBodies(R, [{ kind: 'extrude', sketch: t, depth: 2 }]);
+  near(bs.length, 1, 0, 'text MK CAD fuses into one body');
+  console.log('ok text MK CAD: ' + t.length + ' closed shapes, one body, ' + v.toFixed(3) + ' mm3'); }
 let t2 = false; try { buildBodies(R, [{ ...join }]); } catch { t2 = true; } if (!t2) { console.error('FAIL join without a body'); process.exit(1); } console.log('ok join without a body rejected');
 // Fillet / chamfer / shell on a 40x30x10 plate
 const fv = (k: any, size: number, edges: any) => V(buildBodies(R, [plate, { kind: k, sketch: [], depth: size, edges }]));
