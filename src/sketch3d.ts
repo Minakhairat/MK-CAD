@@ -153,13 +153,16 @@ export type PickCtx = {
  * Extrude of only the picked profile shapes: the picked shapes become the pending sketch for the duration of `run`.
  * When run consumed them, the unpicked shapes stay as the pending sketch (they are not thrown away); on failure everything is restored.
  */
+/** Which shared sketch (skId) a pending sketch array belongs to. */
+export const shareOf = new WeakMap<Entity[], string>();
+export const newSkId = () => 'sk' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 export async function runWithPick(c: PickCtx, run: () => Promise<void>): Promise<void> {
   const full = c.getPending(); const ix = c.getEditing() === null ? pickedOf(full) : [];
   if (!full || !ix.length || ix.length >= full.length) { await run(); if (!c.getPending()) clearPick(); return; }
   const use = ix.map((i) => full[i]); const rest = full.filter((_, i) => !ix.includes(i)); const src = c.getSrc();
-  c.setPending(use); c.setSrc(null);
+  const sid = shareOf.get(full) ?? newSkId(); shareOf.set(use, sid); c.setPending(use); c.setSrc(null);
   try { await run(); } finally {
-    if (c.getPending() === null) { c.setPending(rest); c.setSrc(null); clearPick(); c.after(); c.msg(`${document.getElementById('msg')?.textContent ?? ''} ${rest.length} unpicked shape${rest.length === 1 ? '' : 's'} of the sketch stay as the unfinished sketch, ready to extrude.`); }
+    if (c.getPending() === null) { shareOf.set(rest, sid); c.setPending(rest); c.setSrc(null); clearPick(); c.after(); c.msg(`${document.getElementById('msg')?.textContent ?? ''} ${rest.length} unpicked shape${rest.length === 1 ? '' : 's'} of the sketch stay as the unfinished sketch, ready to extrude.`); }
     else { c.setPending(full); c.setSrc(src); }
   }
 }
