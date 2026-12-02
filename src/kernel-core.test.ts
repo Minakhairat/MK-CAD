@@ -548,3 +548,15 @@ near(V(buildBodies(R, [cyl, { kind: 'chamfer', sketch: [], depth: 2, edges: 'pic
 const rimCutIn = (a: number, f: number) => { const A = f * f - Math.PI * f * f / 4; const rc = (f * f * (a + f / 2) - (Math.PI * f * f / 4) * (a + f - 4 * f / (3 * Math.PI))) / A; return 2 * Math.PI * rc * A; };
 near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 10, op: 'cut' }, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked', epick: [[24.9518, 15.9802, 10]] }])), 12000 - Math.PI * 25 * 10 - rimCutIn(5, 2), 0.02, 'fillet r2 on a picked hole rim removes the same quarter-round ring at the hole radius');
 { let hit = false; try { buildBodies(R, [cyl, { kind: 'fillet', sketch: [], depth: 2, edges: 'picked', epick: [[100, 100, 100]] }]); } catch (e) { hit = /landed on an edge/.test((e as Error).message); } if (!hit) { console.error('FAIL a point on no edge of a cylinder must be refused'); process.exit(1); } console.log('ok a point that sits on no edge of a cylinder is refused'); }
+// A part with solids sketched on more than one plane: every body is modified in its own frame, and a body fused from
+// shapes on different planes says so instead of guessing.
+const plateXZm: Spec = { kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10, plane: 'XZ' };
+const plateXYm: Spec = { kind: 'extrude', sketch: [rect(0, 0, 20, 20)], depth: 5, plane: 'XY' };
+const twoPlanes = [plateXZm, plateXYm];
+near(V(buildBodies(R, twoPlanes)), 14000, 0.01, 'a plate on XZ and a plate on XY are two bodies, 14000 mm3');
+near(V(buildBodies(R, [...twoPlanes, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }])), (12000 - 4 * cornerA(3) * 10) + (2000 - 4 * cornerA(3) * 5), 0.01, 'Fillet "vertical" rounds the 4 upright edges of each body in its own frame');
+near(V(buildBodies(R, [...twoPlanes, { kind: 'shell', sketch: [], depth: 2, edges: 'top' }])), (12000 - 36 * 26 * 8) + (2000 - 16 * 16 * 3), 0.01, 'Shell "top" opens the top face of each body in its own frame');
+{ let hit = false; try { buildBodies(R, [plateXZm, { ...plateXYm, op: 'join' }, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }]); } catch (e) { hit = /different planes/.test((e as Error).message); } if (!hit) { console.error('FAIL a body fused from two planes must refuse the "vertical" edge choice'); process.exit(1); } console.log('ok a fused mixed-plane body refuses "vertical" and says why'); }
+// the fused body's edge at x=0, z=0 runs 30 mm (10 from the XZ plate plus 20 from the XY plate)
+near(V(buildBodies(R, [plateXZm, { ...plateXYm, op: 'join' }, { kind: 'fillet', sketch: [], depth: 3, edges: 'picked', epick: [[0, -5, 0]] }])), 14000 - cornerA(3) * 30, 0.01, 'a picked edge still works on a fused mixed-plane body');
+near(V(buildBodies(R, [plateXZm, { kind: 'extrude', sketch: [rect(0, 0, 10, 10)], depth: 10, plane: 'XZ', op: 'join' }, { kind: 'fillet', sketch: [], depth: 3, edges: 'vertical' }])), 12000 - 4 * cornerA(3) * 10, 0.01, 'a join on the same plane keeps the frame, so "vertical" still means the part upright edges');
