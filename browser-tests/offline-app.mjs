@@ -1,6 +1,7 @@
+// Run it against a NON-loopback host (for example http://<this machine's IP>:PORT/): the app does not register its worker on localhost or 127.x.
 // The installable app must open and work with the network off, after one normal visit.
 import puppeteer from 'puppeteer-core';
-const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--unsafely-treat-insecure-origin-as-secure=' + new URL(process.argv[2]).origin, '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const url = process.argv[2]; let bad = 0; const ok = (n, c) => { console.log(c ? 'ASSERT OK' : 'ASSERT FAIL', n); if (!c) bad = 1; };
 const w = (t = 300) => new Promise((r) => setTimeout(r, t));
 const p = await b.newPage(); await p.setViewport({ width: 1280, height: 800 });
@@ -9,7 +10,7 @@ await p.goto(url, { waitUntil: 'networkidle0' }); await p.evaluate(() => localSt
 await p.goto(url, { waitUntil: 'networkidle0' });
 // One normal visit: the worker installs, assets get cached, and the app prefetches the kernel after 5 s.
 await w(9000);
-const sw = await p.evaluate(async () => { try { const r = await navigator.serviceWorker.ready; return { ok: !!r.active, state: r.active && r.active.state, ctrl: !!navigator.serviceWorker.controller }; } catch (e) { return { ok: false, err: String(e) }; } });
+const sw = await p.evaluate(async () => { try { const r = await Promise.race([navigator.serviceWorker.ready, new Promise((_, rj) => setTimeout(() => rj(new Error('no service worker became ready in 15 s')), 15000))]); return { ok: !!r.active, state: r.active && r.active.state, ctrl: !!navigator.serviceWorker.controller }; } catch (e) { return { ok: false, err: String(e) }; } });
 console.log('service worker', JSON.stringify(sw));
 const cached = await p.evaluate(async () => { const ks = await caches.keys(); let n = 0; for (const k of ks) n += (await (await caches.open(k)).keys()).length; return { keys: ks, entries: n }; });
 console.log('caches', JSON.stringify(cached));
