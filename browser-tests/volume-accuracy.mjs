@@ -63,7 +63,7 @@ await p.$eval('#physbtn', (e) => e.click()); await w(600);
 const card = await p.$eval('#phys', (e) => e.textContent);
 console.log('card |', card.replace(/\s+/g, ' ').slice(0, 220));
 ok('the card shows the exact volume', card.includes(ph3.vol.toFixed(2)));
-ok('the card says where the numbers come from', /Measured by the geometry kernel on the exact solid/.test(card));
+ok('the card says where the numbers come from', /measured by the geometry kernel on the exact solid/i.test(card));
 await p.screenshot({ path: '/downloads/phys-exact.png' });
 
 await b.close(); console.log('DONE bad=' + bad); process.exit(bad);
