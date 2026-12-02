@@ -18,6 +18,22 @@ const join: Spec = { kind: 'extrude', sketch: [rect(30, 20, 60, 40)], depth: 10,
 const j = buildBodies(R, [plate, join]); near(j.length, 1, 0, 'join gives one body'); near(V(j), 12000 + 30 * 20 * 10 - 10 * 10 * 10, 0.01, 'join volume (overlap counted once)');
 near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(30, 20, 60, 40)], depth: 10, op: 'intersect' }])), 10 * 10 * 10, 0.01, 'intersect volume');
 near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(10, 10, 20, 20), { t: 'circle', c: { x: 15, y: 15 }, r: 2 }], depth: 3, op: 'join' }])), 12000 + (100 - Math.PI * 4) * 3 * 0, 0.01, 'join inside the part adds nothing') ;
+// Hole on a part sketched on a side plane: built in the part's own frame, so it drills perpendicular to XZ / YZ.
+const plateXZ: Spec = { kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10, plane: 'XZ' };
+const plateYZ: Spec = { kind: 'extrude', sketch: [rect(0, 0, 40, 30)], depth: 10, plane: 'YZ' };
+const sideHole = (P: 'XZ' | 'YZ', extra: Partial<Spec> = {}): Spec => ({ kind: 'hole', sketch: [{ t: 'circle', c: { x: 20, y: 15 }, r: 5 }], depth: 5, hplane: P, plane: P, ...extra });
+near(V(buildBodies(R, [plateXZ])), 12000, 0.01, 'plate on XZ is 12000');
+near(V(buildBodies(R, [plateXZ, sideHole('XZ')])), 12000 - Math.PI * 25 * 5, 0.01, 'Ø10 x 5 hole in an XZ part removes the exact cylinder (392.699)');
+near(V(buildBodies(R, [plateYZ, sideHole('YZ')])), 12000 - Math.PI * 25 * 5, 0.01, 'the same hole in a YZ part');
+near(V(buildBodies(R, [plateXZ, sideHole('XZ', { depth: 0 })])), 12000 - Math.PI * 25 * 10, 0.01, 'through-all hole in an XZ part');
+near(V(buildBodies(R, [plateXZ, sideHole('XZ', { depth: 10, htype: 'cbore', hd2: 20, hdep2: 3 })])), 12000 - (Math.PI * 25 * 10 + Math.PI * 75 * 3), 0.01, 'counterbore in an XZ part');
+{ // the hole really is a hole through the plate at x = 20, z = 15, and the counterbore head is on the far face
+  const b = buildBodies(R, [plateXZ, sideHole('XZ', { depth: 0 })])[0];
+  const mid = R.measureVolume((b as any).intersect(R.makeBox([-100, -6, -100], [100, -4, 100]) as any));
+  near(mid, (40 * 30 - Math.PI * 25) * 2, 0.01, 'a 2 mm slab at mid thickness still has the hole at x = 20, z = 15');
+  const cb = buildBodies(R, [plateXZ, sideHole('XZ', { depth: 10, htype: 'cbore', hd2: 20, hdep2: 3 })])[0];
+  const farEnd = R.measureVolume((cb as any).intersect(R.makeBox([-100, -10, -100], [100, -7.5, 100]) as any));
+  near(farEnd, (40 * 30 - Math.PI * 100) * 2.5, 0.01, 'the counterbore head sits on the far face of the XZ part'); }
 const ring = buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), { t: 'circle', c: { x: 10, y: 10 }, r: 4 }], depth: 5 }]);
 near(V(ring), (400 - Math.PI * 16) * 5, 0.01, 'sketch with inner circle is a ring');
 // Overlapping closed shapes fuse into their union. Before this, a corner of one lying inside the other made it a hole,
