@@ -46,11 +46,19 @@ const dimLine=async(wx,wy,e)=>{await a.tool('dim');await a.click(wx,wy);await ty
 const dia=()=>p.evaluate(()=>JSON.stringify(window.__cad.sketchNow().filter(e=>e.t==='circle').map(e=>+(e.r*2).toFixed(4))));
 const S2=()=>p.evaluate(()=>JSON.stringify(window.__cad.sketchNow().map(e=>[e.a.x,e.a.y,e.b.x,e.b.y].map(v=>+v.toFixed(3)))));
 await square();
-await dimLine(20,0,'40');log('plain bottom=40',await a.msg(),await lens());
-await a.tool('cver');await a.click(0,20);await w(400);log('vertical on left',await a.msg(),await S2(),await a.C());
-const g0=await S2();
-await dimLine(0,20,'30');ok('left=30 refused, geometry unchanged',/Dimension refused/.test(await a.msg())&&(await S2())===g0);
-await w(800);log('after settle',await a.msg(),await lens(),await S2());
-await p.keyboard.down('Control');await p.keyboard.press('z');await w(400);await p.keyboard.up('Control');{const u=await S2();ok('undo after refusal returns the clean square, not the transient broken state',u===JSON.stringify([[0,0,40,0],[40,0,40,40],[40,40,0,40],[0,40,0,0]]));}
+await dimLine(20,0,'40');
+await a.tool('cver');await a.click(0,20);await w(400);
+await dimLine(0,20,'30');await w(1500);
+{const m=await a.msg();const S=JSON.parse(await S2());const L=await lens();
+ ok('left=30 on a square with bottom=40 and left vertical is accepted: '+m,/Dimension set/.test(m));
+ const ls=JSON.parse(L);ok('bottom still 40 and left still 30 (lengths '+L+')',Math.abs(ls[0]-40)<1e-3&&Math.abs(ls[3]-30)<1e-3);
+ let closed=true;for(let i=0;i<4;i++){const e=S[i],n=S[(i+1)%4];if(Math.hypot(e[2]-n[0],e[3]-n[1])>1e-6)closed=false}
+ ok('the four corners still coincide: the profile is closed',closed);
+ const lf=S[3];ok('the left line is still vertical',Math.abs(lf[0]-lf[2])<1e-6);}
+// editing the same edge replaces its value (not a contradiction)
+{const B=JSON.parse(await S2())[0];await dimLine((B[0]+B[2])/2,(B[1]+B[3])/2,'50');}await w(1500);ok('a second value on the same edge replaces the first: bottom is now 50 and left still 30',(await lens()).startsWith('[50')&&JSON.parse(await lens())[3]===30);
+// a truly contradictory pair: Equal on bottom and left, bottom=40, then left=30 must be refused and change nothing
+await fresh(true);await square();await a.tool('ceq');await a.click(20,0);await a.click(0,20);await w(1200);console.log('equal',await a.msg());
+await dimLine(20,0,'40');await w(1200);const gA=await S2();console.log('after bottom 40',await a.msg(),await lens());
+const Lf=JSON.parse(gA)[3];await dimLine((Lf[0]+Lf[2])/2,(Lf[1]+Lf[3])/2,'30');await w(1500);{const m=await a.msg();console.log('contradiction',m,await lens());ok('bottom=left (Equal) with bottom=40 then left=30 is refused: '+m.slice(0,110),/refused|conflict|contradict|cannot/i.test(m)&&(await S2())===gA);}
 await b.close();process.exit(fails?1:0);
-const f=await save(p,'mix');const j=JSON.parse(fs.readFileSync(f,'utf8'));log('saved',JSON.stringify(j).slice(0,1500));
