@@ -16,7 +16,11 @@ const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 &&
 export function extrudeSolid(R: R, sketch: Entity[], h: number, z0: number): Replicad.Shape3D {
   const ents = sketch.filter(valid); if (!ents.length) throw new Error('Draw a closed shape first');
   const outs = ents.map(outline);
-  const depthOf = outs.map((l, i) => outs.filter((o, j) => j !== i && inside(l[0], o)).length);
+  // A shape is a hole only when another shape contains the whole of it. Testing one point made two overlapping shapes
+  // (a corner of one inside the other) cut each other instead of fusing into their union.
+  const samples = outs.map((l) => (l.length > 24 ? Array.from({ length: 24 }, (_, k) => l[Math.floor((k * l.length) / 24)]) : l));
+  const contains = (i: number, j: number) => samples[i].every((p) => inside(p, outs[j]));
+  const depthOf = outs.map((_, i) => outs.filter((o, j) => j !== i && contains(i, j)).length);
   const make = (e: Entity): Replicad.Shape3D => {
     if (e.t === 'rect') return R.makeBox([Math.min(e.a.x, e.b.x), Math.min(e.a.y, e.b.y), z0], [Math.max(e.a.x, e.b.x), Math.max(e.a.y, e.b.y), z0 + h]);
     if (e.t === 'circle') return R.makeCylinder(e.r, h, [e.c.x, e.c.y, z0], [0, 0, 1]);
