@@ -37,12 +37,13 @@ let n=await note();console.log(n);
 ok('arc row shows that nothing is stored and DOF note',n.length===1&&n[0].includes('No arc constraint')&&n[0].includes('A tally of stored relations is shown below'));
 {const d=await dofT();console.log(d);ok('free arc: 0 relations stored and arc DOF NOT solved yet',d.length===1&&d[0].includes('0 tangent to a line, 0 concentric, 0 equal radius')&&d[0].includes('Arc DOF (all arcs together')&&!/of 5/.test(d[0]));}
 await a.tool('line');await a.click(20,5);await a.click(30,15);await p.keyboard.press('Escape');await w(200);
-await a.tool('ctanarc');await a.click(0,10);await w(100);
+await a.tool('ccoin');await a.click(0,10);await a.click(20,5);await w(1200);
+await a.tool('ctanarc');await a.click(10,10);await w(100);
 const [lx,ly]=[25,10];await a.click(lx,ly);await w(1500);console.log(await a.msg());
 n=await note();console.log(n);
 {const d=await dofT();console.log(d);ok('after Tangent to a line: 1 tangent stored, still no DOF number',d.length===1&&d[0].includes('1 tangent to a line')&&!/\d+ of 5/.test(d[0]));}
-await a.tool('line');await a.click(15,0);await a.click(35,20);await p.keyboard.press('Escape');await w(200);
-await a.tool('ctanarc');await a.click(0,10);await w(100);await a.click(33,18);await w(1500);
+await a.tool('line');await a.click(20,5);await a.click(35,20);await p.keyboard.press('Escape');await w(200);
+const AM=await p.evaluate(()=>{const e=window.__cad.sketchNow().find(e=>e.t==='arc');return [e.m.x,e.m.y]});console.log('AM',AM);await a.tool('ctanarc');await a.click(AM[0],AM[1]);await w(100);await a.click(33,18);await w(1500);console.log('MSG2',await a.msg());
 const d2=await dofT();console.log(d2);
 ok('second (collinear) tangent: tally says 2 stored, no DOF number is claimed',d2.length===1&&d2[0].includes('2 tangent to a line')&&d2[0].includes('Arc DOF (all arcs together')&&!/\d+ of 5/.test(d2[0]));
 await p.screenshot({path:'/tmp/arc-tally.png'});
