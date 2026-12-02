@@ -64,7 +64,7 @@ await key('y');await key('y');s3=await snap();
 ok('U2 two Redos re-apply',s3===s1);
 // G1 Tangent guard: arc tangent to a line, then edit End X: report outcome, state must be consistent
 await mkSk();
-await a.tool('ctanarc');await a.click(0,10);await w(100);await a.click(25,5);await w(1500);console.log('G1 cons',await a.C(),await a.msg());ok('G1 tangent relation stored',(await a.C()).includes('tanla'));
+await a.tool('ccoin');await a.click(0,10);await a.click(30,10);await w(1200);{const M=await p.evaluate(()=>{const e=window.__cad.sketchNow().find(e=>e.t==='arc');return [e.m.x,e.m.y]});await a.tool('ctanarc');await a.click(M[0],M[1]);}await w(100);await a.click(25,5);await w(1500);console.log('G1 cons',await a.C(),await a.msg());ok('G1 tangent relation stored',(await a.C()).includes('tanla'));
 s0=await snap();await setF('End X (mm)',5);s1=await snap();const m1=await a.msg();console.log('G1',s0,s1,m1);
 {const A=(await arcs())[0],L=(await lns())[0];const f=fit(A);const d=distLine(f,L);console.log('G1 radius',f.r,'dist centre-line',d);
  const kept=Math.abs(d-f.r)<1e-3;const refused=s1===s0;
