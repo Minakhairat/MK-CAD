@@ -82,3 +82,24 @@ near((stretchEntity(el, { x0: 0, y0: 0, x1: 50, y1: 50 }, 3, 1) as any).ell.c.x,
   let th2 = false; try { textRects('A', 0, 0, 0); } catch { th2 = true; } if (!th2) { console.error('FAIL text height 0'); process.exit(1); }
   console.log('ok block text: I has 7 rects, bounds exact, bad input refused');
 }
+
+{ // stroke text (what the Text button uses now)
+  const eq = (a: unknown, b: unknown, n: string) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('FAIL', n, JSON.stringify(a)); process.exit(1); } console.log('ok', n); };
+  const { textShapes } = await import('./textfont');
+  const bb = (es: any[]) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of es) for (const q of e.pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); } return { x0, y0, x1, y1 }; };
+  const one = textShapes('I', { height: 12, stroke: 2 });
+  eq(one.length, 1, 'stroke text: I is one closed stroke');
+  const b1 = bb(one); eq([b1.x0, b1.y0, b1.x1, b1.y1], [3, 0, 5, 12], 'stroke text: I spans x 3 to 5, y 0 to 12 (a 2 mm stroke at height 12)');
+  eq(one[0].t === 'poly' && (one[0] as any).segs.length, 4, 'stroke text: the stroke is a closed four-sided outline');
+  const mk = textShapes('MK', { height: 10 });
+  if (!(mk.length > 6)) { console.error('FAIL stroke text MK count', mk.length); process.exit(1); }
+  const b2 = bb(mk); eq(+b2.y1.toFixed(4), 10.8, 'stroke text: MK height is 10 plus the stroke width');
+  const all = textShapes('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-/+() ', { height: 10 });
+  if (!(all.length > 200)) { console.error('FAIL stroke text alphabet', all.length); process.exit(1); }
+  for (const bad of ['', 'A?', 'A#']) { let th = false; try { textShapes(bad, { height: 10 }); } catch { th = true; } eq(th, true, 'stroke text refused: ' + JSON.stringify(bad)); }
+  for (const bad of [{ height: 0 }, { height: -5 }, { height: 10, stroke: 0 }, { height: 10, stroke: 20 }]) { let th = false; try { textShapes('A', bad as any); } catch { th = true; } eq(th, true, 'stroke text refused size: ' + JSON.stringify(bad)); }
+  eq(textShapes('A', { height: 10, at: { x: 100, y: 50 } })[0].t, 'poly', 'stroke text: placed at a point');
+  const moved = bb(textShapes('I', { height: 12, stroke: 2, at: { x: 100, y: 50 } }));
+  eq([moved.x0, moved.y0, moved.x1, moved.y1], [103, 50, 105, 62], 'stroke text: the same I placed at 100, 50');
+  console.log('ok stroke text: exact bounds, 40-character alphabet, bad input and sizes refused');
+}
