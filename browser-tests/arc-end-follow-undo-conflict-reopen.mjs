@@ -65,10 +65,13 @@ ok('E3 the arc and the aend relation are unchanged',JSON.stringify(B0)===JSON.st
 // E4: Tangent on the joined arc to a second line keeps the join
 await a.tool('line');await a.click(5,20);await a.click(25,25);await p.keyboard.press('Escape');await w(200);
 await a.tool('ctanarc');await a.click(10,0);await w(100);await a.click(15,22.5);await w(1800);
-const m4=await a.msg();console.log('E4',m4);const T=(await arcs())[0],TL=(await lns());console.log(JSON.stringify(T),JSON.stringify(TL));
-ok('E4 the tangent was applied AND the arc end is still on the line end',/Tangent applied/.test(m4)&&near(T[2],TL[0][2])&&near(T[3],TL[0][3]));
+const m4=await a.msg();console.log('E4 far line',m4);
+ok('E4 a line with no arc end on it is refused instead of silently "applied"',/must meet a line end point first/.test(m4)&&!(await a.C()).includes('tanla'));
+// the honest case: the line the arc end is actually joined to
+await a.tool('ctanarc');await a.click(10,0);await w(100);await a.click(25,5);await w(1800);
+const m5=await a.msg();console.log('E4 joined line',m5);const T=(await arcs())[0],TL=(await lns());console.log(JSON.stringify(T),JSON.stringify(TL));
+ok('E4 on the joined line the tangent is applied AND the arc end stays on the line end',/Tangent applied/.test(m5)&&near(T[2],TL[0][2])&&near(T[3],TL[0][3]));
 ok('E4 the join relation is still stored',(await a.C()).includes('aend'));
-console.log('E4 tangent applied?',/Tangent applied/.test(m4));
 
 {const nt=await p.$$eval('.arcnote',e=>e.map(x=>x.textContent)),dt=await p.$$eval('.arcdof',e=>e.map(x=>x.textContent));console.log('NOTE',JSON.stringify(nt),JSON.stringify(dt));ok('G the arc row lists the end join in its note and tally',nt.length===1&&nt[0].includes('end point on a line end point')&&nt[0].includes('other end is NOT constrained')&&dt[0].includes('1 end on a line end')&&dt[0].includes('1 tangent to a line')&&dt[0].includes('Arc DOF (all arcs together'));}
 // F: a never-extruded sketch in progress: save, reopen, it must come back with its shapes and relations
