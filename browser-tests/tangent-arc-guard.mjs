@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 const url = process.argv[2]; let bad = 0; const ok = (n, c) => { console.log(c ? 'ASSERT OK' : 'ASSERT FAIL', n); if (!c) bad = 1; };
 const w = (t = 250) => new Promise((r) => setTimeout(r, t));
-const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 async function mk() {
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 }); await p.goto(url, { waitUntil: 'networkidle0' });
   await p.evaluate(() => localStorage.clear()); await p.reload({ waitUntil: 'networkidle0' }); await w(500);
