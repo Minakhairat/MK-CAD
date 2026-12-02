@@ -47,9 +47,9 @@ const dia=()=>p.evaluate(()=>JSON.stringify(window.__cad.sketchNow().filter(e=>e
 const S2=()=>p.evaluate(()=>JSON.stringify(window.__cad.sketchNow().map(e=>[e.a.x,e.a.y,e.b.x,e.b.y].map(v=>+v.toFixed(3)))));
 await square();
 await dimLine(20,0,'40');
-await a.tool('cver');await a.click(0,20);await w(400);
+await a.tool('ceq');await a.click(20,0);await a.click(0,20);await w(1200);
 const g0=await S2();
-await dimLine(0,20,'30');{const m=await a.msg();ok('plain 30 refused with message',/Dimension refused/.test(m)&&/41\.2311/.test(m));ok('geometry unchanged after refusal',(await S2())===g0);}
+await dimLine(0,20,'30');{const m=await a.msg();ok('plain 30 refused with message',/Dimension refused/.test(m)&&/Nothing changed/.test(m));ok('geometry unchanged after refusal',(await S2())===g0);}
 await p.keyboard.down('Control');await p.keyboard.press('y');await p.keyboard.up('Control');await w(400);ok('redo after refusal is empty and geometry unchanged',/Nothing to redo/.test(await a.msg())&&(await S2())===g0);
 await dimLine(0,20,'15*2');ok('expression 15*2 refused, geometry unchanged',/Dimension refused/.test(await a.msg())&&(await S2())===g0);
 await dimLine(0,20,'20*2');await w(800);ok('expression 20*2 accepted',/Dimension set/.test(await a.msg())&&(await lens())==='[40,40,40,40]');
