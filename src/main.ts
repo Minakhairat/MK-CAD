@@ -807,7 +807,17 @@ const needsKernel = (fs: Feature[]) => fs.some((f) => (f.kind === 'revolve' && (
 const geoOf = (f: { kind: Feature['kind']; sketch: any; depth: number; dir?: any; plane?: any; orient?: any; off?: number; depth2?: number; rax?: number }) => (isMod(f.kind) || f.kind === 'import' || f.kind === 'thread' ? new THREE.BufferGeometry() : f.kind === 'revolve' && f.rax != null ? new THREE.BufferGeometry() : buildGeometry(f.kind === 'revolve' ? 'revolve' : 'extrude', f.sketch, f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil' ? 1 : f.depth, f.dir, f.plane, f.orient, f.off, f.depth2 ?? 0));
 const specOf = (f: Feature, shapes?: any): Spec => ({ shapes, kind: f.kind, sketch: f.sketch, depth: f.depth, op: f.op, dir: f.dir, edges: f.edges, epick: f.epick, fpick: f.fpick, plane: isMod(f.kind) && f.kind !== 'split' && f.kind !== 'mirror' && f.kind !== 'rib' && f.kind !== 'hole' ? undefined : f.plane, orient: isMod(f.kind) && f.kind !== 'rib' ? undefined : f.orient, off: isMod(f.kind) && f.kind !== 'split' && f.kind !== 'mirror' && f.kind !== 'rib' && f.kind !== 'hole' ? undefined : f.off, hplane: f.hplane, keep: f.keep, side: f.side, path: f.path, s2: f.s2, depth2: f.depth2, thru: f.thru, pitch: f.pitch, taper: f.taper, to: f.to, rw: f.rw, tgt: f.tgt, tool: f.tool, htype: f.htype, hd2: f.hd2, hdep2: f.hdep2, hang: f.hang, pat: f.pat, pcn: f.pcn, pcn2: f.pcn2, psp: f.psp, psp2: f.psp2, pang: f.pang, rang: f.rang, rax: f.rax, sup: f.sup, mv: f.mv });
 /** Try a new feature list. Computes the solid when Join/Cut/Intersect is involved. Returns false (and a message) when it fails. */
-const mixedPlaneMsg = (fs: Feature[]) => (fs.some((f) => (f.plane && f.plane !== 'XY') || f.orient?.r || f.orient?.f || f.off) && fs.some((f) => isMod(f.kind) && f.kind !== 'hole' && f.kind !== 'split' && f.kind !== 'combine' && f.kind !== 'pattern' && f.kind !== 'mirror' && f.kind !== 'thicken' && f.kind !== 'rib') ? 'Refused: Fillet, Chamfer, Shell and Draft are not verified on parts that have XZ or YZ features yet (they work in world axes). The model was not changed.' : '');
+const isModify4 = (k: string) => k === 'fillet' || k === 'chamfer' || k === 'shell' || k === 'draft';
+/** Fillet/Chamfer/Shell/Draft run in the part's own sketch frame, so they work on XZ and YZ parts too. They are only
+ * refused when the part mixes solids from two different sketch planes, which is not verified. */
+const mixedPlaneMsg = (fs: Feature[]) => {
+  if (!fs.some((f) => isModify4(f.kind))) return '';
+  const solid = (f: Feature) => f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil';
+  const base = fs.find(solid);
+  const bp = base?.plane ?? 'XY';
+  const mixed = fs.some((f) => solid(f) && (f.plane ?? 'XY') !== bp);
+  return mixed ? `Refused: Fillet, Chamfer, Shell and Draft run in the part's first sketch plane (${bp}), and this part also has a solid sketched on another plane. Mixing them is not verified yet. The model was not changed.` : '';
+};
 
 /** The sketch plane of the part's base solid, so a Hole is drilled perpendicular to it (and not along world Z). */
 const partPlane = (): { plane: 'XY' | 'XZ' | 'YZ'; off: number } => {
