@@ -23,7 +23,7 @@ await p.click('[data-tool="ctan"]'); await w(200);
 await click(25, 10); await click(20, 0); await w(1800);
 let g1 = await geom(); console.log('after tangent', JSON.stringify(g1));
 ok('Tangent makes the circle touch the line', near(g1.d, g1.r, 0.002));
-ok('the circle moved instead of the line', near(g1.r, 6.4294, 0.002) && near(g1.cy, 6.4294, 0.002));
+ok('the circle slides onto the line and keeps its 5 mm radius', near(g1.r, 5, 1e-6) && near(g1.cy, 5, 0.002));
 ok('the status bar says the constraint was applied', /Constraint applied/.test(await txt('msg')));
 
 // A typed diameter must keep the tangency: the circle moves, it does not lose the tangent.
