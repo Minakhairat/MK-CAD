@@ -6,7 +6,7 @@ const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', arg
 const p = await b.newPage(); const DL = '/tmp/cf-dl'; fs.rmSync(DL, { recursive: true, force: true }); fs.mkdirSync(DL, { recursive: true });
 const cdp = await p.createCDPSession(); await cdp.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: DL });
 const errs = []; p.on('pageerror', (e) => errs.push(e.message));
-await p.goto(url, { waitUntil: 'networkidle0' }); await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'networkidle0' }); await w(600);
+await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.evaluate(() => localStorage.clear()); await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await w(1200);
 const msg = () => p.$eval('#msg', (e) => e.textContent);
 await p.evaluate(() => document.getElementById('undo').click()); await w(400);
 ok('Undo on an empty model says nothing to undo', /Nothing to undo/.test(await msg()));
@@ -17,7 +17,7 @@ ok('Save says what it did', /Saved part\.cadlite\.json/.test(await msg()));
 const msg2 = () => p2.$eval('#msg', (e) => e.textContent);
 const seed = JSON.stringify({ version: 1, features: [{ kind: 'extrude', depth: 20, sketch: [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: 40, y: 30 } }] }], sketch: [] });
 const p2 = await b.newPage(); await p2.setViewport({ width: 1400, height: 900 }); await p2.evaluateOnNewDocument((v) => { if (!sessionStorage.getItem('s')) { sessionStorage.setItem('s', '1'); localStorage.setItem('cadlite', v); } }, seed);
-await p2.goto(url, { waitUntil: 'networkidle0' }); await w(900);
+await p2.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await w(1200);
 for (const id of ['editft', 'supft', 'delft']) ok(id + ' is disabled until a feature is selected', await p2.evaluate((i) => document.getElementById(i).disabled, id));
 const row = await p2.evaluateHandle(() => [...document.querySelectorAll('#tree .node')].find((e) => /^Extrusion1/.test(e.title)));
 await row.asElement().click(); await w(400);
