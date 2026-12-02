@@ -11,9 +11,9 @@ export async function solveSketch(lines: L[], cons: Con[]): Promise<void> {
   if (!w) w = make_gcs_wrapper(wasmUrl).catch((e) => { w = null; throw e; });
   solveLines((await w) as never, lines, cons);
 }
-export async function solveCircleSketch(lines: L[], circles: C[], cons: CCon[]): Promise<void> {
+export async function solveCircleSketch(lines: L[], circles: C[], cons: CCon[], hold: C[] = []): Promise<void> {
   if (!w) w = make_gcs_wrapper(wasmUrl).catch((e) => { w = null; throw e; });
-  solveCircles((await w) as never, lines, circles, cons);
+  solveCircles((await w) as never, lines, circles, cons, hold);
 }
 export const getW = async (): Promise<unknown> => { if (!w) w = make_gcs_wrapper(wasmUrl).catch((e) => { w = null; throw e; }); return w; };
 /** Degrees of freedom left in the sketch lines (end points) under the line constraints. Works on copies, so the sketch is not moved. -1 when unknown. */
@@ -46,7 +46,7 @@ export async function dofLineMarks(lines: L[], cons: Con[]): Promise<boolean[]> 
 }
 
 /** Per circle: true when the circle constraints already fix its centre and radius. Works on copies of the numbers. */
-export async function dofCircleMarks(lines: L[], circles: C[], cons: CCon[]): Promise<boolean[]> {
+export async function dofCircleMarks(lines: L[], circles: C[], cons: CCon[], hold: C[] = []): Promise<boolean[]> {
   if (!w) w = make_gcs_wrapper(wasmUrl).catch((e) => { w = null; throw e; });
-  return circleFixedMarks((await w) as never, lines, circles, cons);
+  return circleFixedMarks((await w) as never, lines, circles, cons, hold);
 }
