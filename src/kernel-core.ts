@@ -7,7 +7,7 @@ export type Dir = 'normal' | 'flip' | 'sym' | 'asym' | 'to';
 export type Edges = 'all' | 'vertical' | 'top' | 'bottom' | 'picked';
 export type Plane = 'XY' | 'XZ' | 'YZ';
 export type Orient = { r?: 0 | 1 | 2 | 3; f?: boolean };
-export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; rax?: number; sup?: boolean; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
+export type Spec = { plane?: Plane; orient?: Orient; kind: 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil' | 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combine' | 'pattern' | 'mirror' | 'import' | 'thicken' | 'rib' | 'direct' | 'thread' | 'hole'; sketch: Entity[]; depth: number; op?: Op; dir?: Dir; edges?: Edges; epick?: number[][]; fpick?: number[][]; off?: number; path?: { u: number; w: number }[]; s2?: Entity[]; depth2?: number; thru?: boolean; pitch?: number; taper?: number; to?: number; side?: 'low' | 'high'; tgt?: number; tool?: number; pat?: 'rect' | 'circ'; pcn?: number; pcn2?: number; psp?: number; psp2?: number; pang?: number; rang?: number; rax?: number; sup?: boolean; hplane?: Plane; htype?: 'simple' | 'cbore' | 'csink' | 'threaded'; hd2?: number; hdep2?: number; hang?: number; keep?: boolean; shapes?: Replicad.Shape3D[]; rw?: number; mv?: [number, number, number] };
 type R = typeof Replicad;
 
 const valid = (e: Entity) => (e.t === 'rect' ? Math.abs(e.a.x - e.b.x) > 1e-6 && Math.abs(e.a.y - e.b.y) > 1e-6 : e.t === 'circle' ? e.r > 1e-6 : e.t === 'poly');
@@ -157,7 +157,13 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
     if (f.kind === 'hole') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
-      const hi = Math.max(...bodies.map((b) => bb(b)[1][2])), lo = Math.min(...bodies.map((b) => bb(b)[0][2]));
+      // The hole is built in the part's own sketch frame and then mapped onto its plane, so a part sketched on XZ or YZ
+      // is drilled perpendicular to that plane instead of along world Z. XY keeps the old behaviour exactly.
+      const HP = f.hplane ?? f.plane ?? 'XY';
+      const toSk = (q: number[]): number[] => (HP === 'XZ' ? [q[0], q[2], -q[1]] : HP === 'YZ' ? [q[1], q[2], q[0]] : q);
+      const toW = (sh: Replicad.Shape3D): Replicad.Shape3D => (HP === 'XY' ? sh : toPlane(offZ(sh, f.off ?? 0), HP));
+      const zr = bodies.map((b) => { const a = toSk(bb(b)[0]), z = toSk(bb(b)[1]); return [Math.min(a[2], z[2]), Math.max(a[2], z[2])]; });
+      const hi = Math.max(...zr.map((q) => q[1])), lo = Math.min(...zr.map((q) => q[0]));
       const h = f.depth > 0 ? f.depth : hi - lo + 2; const z0 = hi - h + (f.depth > 0 ? 0 : 1);
       // Built fresh for every copy: a shape handed to cut() is consumed, so each pattern position needs its own tools.
       const buildTools = (ox: number, oy: number): Replicad.Shape3D[] => {
@@ -191,7 +197,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
         const prof: any = R.draw([0, 0]).lineTo([c.r, 0]).lineTo([r2, ch]).lineTo([0, ch]).close();
         tools.push((prof.sketchOnPlane('XZ').revolve([0, 0, 1]) as any).translate(c.c.x + ox, c.c.y + oy, hi - ch) as Replicad.Shape3D);
       } else if (ht !== 'simple') throw new Error('Hole: the type must be simple, counterbore or countersink.');
-      return tools;
+      return tools.map(toW);
       };
       // A hole pattern repeats the same cut at each position: a rectangular grid, or copies around the Z axis.
       const offs: [number, number][] = [];
@@ -211,7 +217,7 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
         if ((pcx > 1 || pcy > 1) && psx === 0 && psy === 0) throw new Error('Hole pattern: with more than one copy, at least one spacing must not be 0.');
         for (let ix = 0; ix < pcx; ix++) for (let iy = 0; iy < pcy; iy++) offs.push([ix * psx, iy * psy]);
       }
-      const probe = R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1]);
+      const probe = toW(R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1]));
       const allTools: Replicad.Shape3D[] = [];
       for (const [ox, oy] of offs) allTools.push(...buildTools(ox, oy));
       const out: Replicad.Shape3D[] = []; let changed = false;
