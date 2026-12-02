@@ -13,5 +13,15 @@ ok('Undo on an empty model says nothing to undo', /Nothing to undo/.test(await m
 await p.evaluate(() => document.getElementById('save').click()); await w(1200);
 ok('Save downloads part.cadlite.json', fs.readdirSync(DL).includes('part.cadlite.json'));
 ok('Save says what it did', /Saved part\.cadlite\.json/.test(await msg()));
+// Edit, Suppress and Delete Feature stay disabled until a feature is selected; Delete used to leave a stale message.
+const msg2 = () => p2.$eval('#msg', (e) => e.textContent);
+const seed = JSON.stringify({ version: 1, features: [{ kind: 'extrude', depth: 20, sketch: [{ t: 'rect', a: { x: 0, y: 0 }, b: { x: 40, y: 30 } }] }], sketch: [] });
+const p2 = await b.newPage(); await p2.setViewport({ width: 1400, height: 900 }); await p2.evaluateOnNewDocument((v) => { if (!sessionStorage.getItem('s')) { sessionStorage.setItem('s', '1'); localStorage.setItem('cadlite', v); } }, seed);
+await p2.goto(url, { waitUntil: 'networkidle0' }); await w(900);
+for (const id of ['editft', 'supft', 'delft']) ok(id + ' is disabled until a feature is selected', await p2.evaluate((i) => document.getElementById(i).disabled, id));
+const row = await p2.evaluateHandle(() => [...document.querySelectorAll('#tree .node')].find((e) => /^Extrusion1/.test(e.title)));
+await row.asElement().click(); await w(400);
+await p2.evaluate(() => document.getElementById('delft').click()); await w(1500);
+ok('Delete Feature removes the feature and says so', /Deleted feature 1/.test(await msg2()) && JSON.parse(await p2.evaluate(() => window.__cad.serialize())).features.length === 0);
 ok('no page errors', errs.length === 0);
 await b.close(); process.exit(bad);
