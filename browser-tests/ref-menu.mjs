@@ -1,0 +1,42 @@
+// Right-click menus on Work Plane, Work Axis, Work Point and UCS nodes of the model browser.
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const url = process.argv[2]; const w=(t=300)=>new Promise(r=>setTimeout(r,t)); let bad=0; const ok=(n,c)=>{console.log(c?'ASSERT OK':'ASSERT FAIL',n);if(!c)bad=1;};
+const p = await b.newPage(); await p.setViewport({width:1280,height:800});
+p.on('pageerror',e=>{console.log('PAGEERR',e.message.slice(0,200));bad=1});
+await p.goto(url,{waitUntil:'domcontentloaded',timeout:60000});await w(2000);await p.evaluate(()=>localStorage.clear());await p.goto(url,{waitUntil:'domcontentloaded',timeout:60000});await w(2500);
+const box=async()=>p.$eval('#sk',e=>{const q=e.getBoundingClientRect();return {x:q.x,y:q.y,w:q.width,h:q.height}});
+const click=async(wx,wy)=>{const q=await box();await p.mouse.click(q.x+q.w/2+(wx-20)*6,q.y+q.h/2-(wy-15)*6);await w(150)};
+const msg=()=>p.$eval('#msg',e=>e.textContent);
+await p.click('#startsk');await p.click('#ppxy');await w(300);await p.click('[data-tool="rect"]');await click(0,0);await click(20,20);await p.keyboard.press('Escape');await p.keyboard.press('Escape');await w(200);
+await p.$eval('#finish',e=>e.click());await w(800);await p.$eval('#extrude',e=>e.click());await w(400);
+await p.$eval('#depth',e=>e.value='10');await p.$eval('#dok',e=>e.click());await w(4000);
+const d=JSON.parse(await p.evaluate(()=>window.__cad.serialize()));
+d.wps=[{n:'PlaneA',p:'XY',o:15,r:0,f:false},{n:'PlaneB',p:'XZ',o:5,r:0,f:false}];d.wax=[{n:'AxisA',d:'Z',x:5,y:5,z:0}];d.wpt=[{n:'PointA',x:1,y:2,z:3}];d.wcs=[{n:'UcsA',x:4,y:5,z:6}];
+await p.evaluate((s)=>window.__cad.load(s),JSON.stringify(d));await w(3000);
+const feat0=JSON.stringify(JSON.parse(await p.evaluate(()=>window.__cad.serialize())).features);const vol0=JSON.stringify(await p.evaluate(()=>window.__cad.volumes()));
+const nodeOf=(re)=>p.evaluateHandle((s)=>[...document.querySelectorAll('#tree .node')].find(x=>new RegExp(s).test(x.textContent)),re.source);
+const rightClick=async(re)=>{const h=await nodeOf(re);const el=h.asElement();if(!el)return false;await el.click({button:'right'});await w(300);return true;};
+const items=()=>p.$$eval('#refctx button',bs=>bs.map(x=>x.textContent));
+const visible=()=>p.$eval('#refctx',e=>e.style.display);
+ok('a right-click on a Work Plane node opens a menu',await rightClick(/^PlaneA/)&&(await visible())==='block');
+let it=await items();console.log('plane menu',JSON.stringify(it));
+ok('plane menu offers New Sketch on This Plane and Delete Work Plane',it.length===2&&it[0]==='New Sketch on This Plane'&&it[1]==='Delete Work Plane');
+await p.$$eval('#refctx button',bs=>bs[0].click());await w(800);
+ok('New Sketch on This Plane starts a sketch on that plane',/Sketch started on Work Plane "PlaneA"/.test(await msg()));
+await p.$eval('#cancelsk',e=>e.click());await w(500);
+for (const [re,exp,key,left] of [[/^AxisA/,'Delete Work Axis','workAxes',0],[/^PointA/,'Delete Work Point','workPoints',0],[/^UcsA/,'Delete UCS','ucs',0]]){
+  ok(`right-click on ${re.source} opens a menu`,await rightClick(re));
+  it=await items();ok(`menu for ${re.source} is exactly [${exp}]`,it.length===1&&it[0]===exp);
+  await p.$$eval('#refctx button',bs=>bs[0].click());await w(600);
+  ok(`${key} is empty after the delete`,(await p.evaluate((k)=>window.__cad[k]().length,key))===left);
+  console.log('msg',await msg());ok('the message says it was deleted',/deleted/.test(await msg()));
+}
+ok('Delete Work Plane removes only that plane',await rightClick(/^PlaneB/));
+await p.$$eval('#refctx button',bs=>bs[1].click());await w(600);
+ok('PlaneB gone, PlaneA remains',JSON.stringify((await p.evaluate(()=>window.__cad.workPlanes())).map(x=>x.n))==='["PlaneA"]');
+ok('the part itself (features and volumes) is unchanged by all of this',JSON.stringify(JSON.parse(await p.evaluate(()=>window.__cad.serialize())).features)===feat0&&JSON.stringify(await p.evaluate(()=>window.__cad.volumes()))===vol0);
+ok('the menu hides when clicking elsewhere',(await rightClick(/^PlaneA/))&&(await (async()=>{await p.mouse.click(700,500);await w(200);return visible()})())==='none');
+const d2=JSON.parse(await p.evaluate(()=>window.__cad.serialize()));
+ok('saved file has no deleted references',d2.wps.length===1&&!d2.wax&&!d2.wpt&&!d2.wcs||(d2.wps.length===1&&(!d2.wax||!d2.wax.length)&&(!d2.wpt||!d2.wpt.length)&&(!d2.wcs||!d2.wcs.length)));
+await b.close();console.log('DONE bad='+bad);process.exit(bad);
