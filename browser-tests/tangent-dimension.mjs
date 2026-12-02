@@ -52,10 +52,12 @@ await p.click('[data-tool="line"]'); await click(0, 0); await click(40, 0); awai
 await p.click('[data-tool="arc"]'); await click(0, 8); await click(20, 8); await click(10, 14); await w(300); await p.keyboard.press('Escape'); await w(400);
 let a0 = await arcGap(); console.log('arc before', JSON.stringify(a0));
 ok('the drawn arc is not tangent to the line yet', a0 && Math.abs(a0.d - a0.r) > 1);
-await p.click('[data-tool="ctanarc"]'); await w(200); await click(10, 14); await click(20, 0); await w(1800);
+await p.click('[data-tool="ccoin"]'); await w(200); await click(0, 8); await click(0, 0); await w(1500);
+const arcMid = await p.evaluate(() => { const e = window.__cad.sketchNow().find((q) => q.t === 'arc'); return [e.m.x, e.m.y]; });
+await p.click('[data-tool="ctanarc"]'); await w(200); await click(arcMid[0], arcMid[1]); await click(20, 0); await w(1800);
 let a1 = await arcGap(); console.log('arc after tangent', JSON.stringify(a1));
 ok('Arc tangent makes the arc touch the line', a1 && Math.abs(a1.d - a1.r) < 0.002);
-await p.click('[data-tool="dim"]'); await w(200); await click(10, 19.6); await w(500);
+await p.click('[data-tool="dim"]'); await w(200); const arcMid2 = await p.evaluate(() => { const e = window.__cad.sketchNow().find((q) => q.t === 'arc'); return [e.m.x, e.m.y]; }); { const cc = circleOf((await ents()).find((q) => q.t === 'arc')); await click(cc.x - cc.r, cc.y); } await w(500);
 await p.$eval('#dimin', (e) => { e.focus(); e.select(); }); await p.keyboard.type('12'); await w(150); await p.keyboard.press('Enter'); await w(2000);
 let a2 = await arcGap(); console.log('arc after R12', JSON.stringify(a2));
 ok('a radius that would break the tangency is refused with a message', /Dimension refused/.test(await txt('msg')) && /break the tangency/.test(await txt('msg')));
