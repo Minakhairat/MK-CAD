@@ -31,7 +31,7 @@ const saved = JSON.parse(await p.evaluate(() => window.__cad.serialize()));
 ok('the file stays version 1 and stores taper 5', saved.version === 1 && saved.features[0].taper === 5);
 await p.evaluate((t) => window.__cad.load(t), JSON.stringify(saved)); await w(3000);
 ok('after save and reopen the tapered volume is the same', Math.abs((await vsum()) - v5) < 1);
-await p.evaluate(() => { const n = [...document.querySelectorAll('#tree .node')].find((x) => /^Extrusion1/.test(x.textContent.trim())); if (n) n.ondblclick(new MouseEvent('dblclick')); }); await w(1200);
+await p.evaluate(() => { const n = [...document.querySelectorAll('#tree .node')].find((x) => /^Sketch1/.test(x.textContent.trim())); if (n) n.ondblclick(new MouseEvent('dblclick')); }); await w(1200);
 ok('double clicking the extrusion reopens the sketch editor', (await p.evaluate(() => window.__cad.state().mode)) === 'sketch');
 await finish(); await w(800);
 const open = await p.$eval('#dlg', (e) => e.classList.contains('show'));
