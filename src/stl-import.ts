@@ -85,3 +85,26 @@ export function b64ToBytes(b64: string): ArrayBuffer {
 }
 /** Parse a saved STL body back into triangles. Throws when the saved text is not a readable STL. */
 export function parseStlB64(b64: string): StlMesh { return parseStl(b64ToBytes(b64)); }
+
+import * as THREE from 'three';
+import type { Feature } from './geometry';
+/** An imported STL feature: a triangle mesh body, not a kernel solid. */
+export type MeshFeature = { feature: Feature; summary: string };
+export const MESH_MIX_REFUSAL = 'An imported STL is a triangle mesh, not a solid the kernel can combine, so it cannot sit in the same part as Extrude, Revolve, Join/Cut or any modifier yet. Nothing was changed: open the STL in an empty part, or open the STEP file instead.';
+export const STEP_MESH_REFUSAL = 'Cannot export STEP: an imported STL is a triangle mesh, and a STEP file here is built from kernel solids. The mesh would be missing from the file, so nothing was exported. Export STL or OBJ to keep the mesh, or open the original STEP.';
+export const isMeshImport = (f: { kind: Feature['kind']; stlb?: string }) => f.kind === 'import' && !!f.stlb;
+/** The display geometry of a saved mesh body. Bytes that cannot be read draw nothing, and the tree says so. */
+export function meshGeometry(stlb: string): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  try { const m = parseStlB64(stlb); g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.computeVertexNormals(); } catch { /* unreadable saved mesh: nothing to draw */ }
+  return g;
+}
+/** Build the feature for an imported STL file, plus the sentence the app reports (count, box, volume or why there is none). */
+export function meshFeature(buf: ArrayBuffer, name: string): MeshFeature {
+  const m = parseStl(buf); const st = m.stats; const r3 = (v: number) => +v.toFixed(3);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.computeVertexNormals();
+  const feature: Feature = { kind: 'import', depth: 0, sketch: [], geo: g, stlb: bytesToB64(buf), iname: name, mesh: { tris: st.tris, vol: st.vol, closed: st.closed, min: st.min, max: st.max } };
+  const size = st.min.map((v, i) => r3(st.max[i] - v)).join(' x ');
+  const summary = `Imported ${name}: ${st.tris} triangles (${st.ascii ? 'ASCII' : 'binary'} STL), bounding box ${size} mm, from (${st.min.map(r3).join(', ')}) to (${st.max.map(r3).join(', ')}). ` + (st.vol === null ? st.note : `Mesh volume ${st.vol.toFixed(1)} mm3, measured from the closed triangle mesh, not from the kernel.`) + ' An STL is a triangle mesh, not a solid: Fillet, Chamfer, Hole, Shell, Draft and Combine do not apply to it, and it cannot share a part with those yet.';
+  return { feature, summary };
+}
