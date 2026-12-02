@@ -47,14 +47,14 @@ const setF=async(label,v)=>{await p.evaluate((label,v)=>{const l=[...document.qu
 
 p=await mk();a=api(p);await p.click('#startsk');await p.click('#ppxy');await w(300);
 await p.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(x=>/Clear sketch/.test(x.textContent));if(b)b.click()});await w(300);
-const answers=['I','14'];p.on('dialog',async d=>{await d.accept(answers.shift()||'')});
+const answers=['I','14','2'];p.on('dialog',async d=>{await d.accept(answers.shift()||'')});
 await p.click('#instxt');await w(800);
-const rc=await p.evaluate(()=>window.__cad.sketchNow().filter(e=>e.t==='rect').length);console.log('rects',rc,await a.msg());
-ok('letter I made 7 rectangles',rc===7);
-const px=14/7;const exp=15*px*px*6;
+const rc=await p.evaluate(()=>window.__cad.sketchNow().length);console.log('rects',rc,await a.msg());
+ok('letter I (single-stroke font) made 1 closed outline',rc===1&&/1 closed shapes/.test(await a.msg()));
+const exp=2*14*6;
 await ext(6);const v=await a.vol();console.log('volume',JSON.stringify(v),'expected',exp);
 const vv=typeof v==='number'?v:(Array.isArray(v)?v[0]:Object.values(v)[0]);
-ok('extruded block letter I volume matches 15 pixels x 6 mm ('+exp+') got '+vv,Math.abs(vv-exp)/exp<0.01);
-answers.push('a#','10');p=await mk();a=api(p);p.on('dialog',async d=>{await d.accept(answers.shift()||'')});await p.click('#startsk');await p.click('#ppxy');await w(300);await p.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(x=>/Clear sketch/.test(x.textContent));if(b)b.click()});await w(300);
-await p.click('#instxt');await w(800);ok('bad character adds nothing and says so',/has no "#"/.test(await a.msg())&&(await p.evaluate(()=>window.__cad.sketchNow().length))===0);
+ok('extruded block letter I volume matches one 2 mm stroke, 14 mm tall, 6 mm deep ('+exp+') got '+vv,Math.abs(vv-exp)/exp<0.01);
+answers.push('a#','10','2');p=await mk();a=api(p);p.on('dialog',async d=>{await d.accept(answers.shift()||'')});await p.click('#startsk');await p.click('#ppxy');await w(300);await p.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(x=>/Clear sketch/.test(x.textContent));if(b)b.click()});await w(300);
+await p.click('#instxt');await w(800);ok('bad character adds nothing and says so',/character "#" is not in the built-in alphabet/.test(await a.msg())&&(await p.evaluate(()=>window.__cad.sketchNow().length))===0);
 await b.close();process.exit(bad);
