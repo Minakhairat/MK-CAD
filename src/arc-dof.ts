@@ -27,12 +27,19 @@ export function arcDof(arcs: DArc[], rels: ArcRel[]): ArcDof {
   const sgnMap = new Map<ArcRel, number>();
   const sgn = (r: ArcRel) => sgnMap.get(r) ?? 1;
   for (const r of rels) if (r.k === 'tanla') { const l = r.line, ll = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) || 1; const d0 = (-(l.b.y - l.a.y) * (x0[5 * r.arc] - l.a.x) + (l.b.x - l.a.x) * (x0[5 * r.arc + 1] - l.a.y)) / ll; sgnMap.set(r, d0 < 0 ? -1 : 1); }
+  // When the arc end is pinned on the line (Coincident), 'centre-to-line distance = radius' has a zero gradient there, so a
+  // rank test would call the Tangent redundant. At that end Tangent means: the centre lies on the perpendicular to the line through the end.
+  const tanEnd = (r: Extract<ArcRel, { k: 'tanla' }>): P | null => {
+    const l = r.line, ll = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) || 1;
+    for (const q of rels) if (q.k === 'aend' && q.arc === r.arc && Math.abs((-(l.b.y - l.a.y) * (q.at.x - l.a.x) + (l.b.x - l.a.x) * (q.at.y - l.a.y)) / ll) < 1e-6) return q.at;
+    return null;
+  };
   const res = (x: number[]): number[] => {
     const out: number[] = []; const C = (i: number) => ({ x: x[5 * i], y: x[5 * i + 1] }); const R = (i: number) => x[5 * i + 2];
     for (const r of rels) {
       if (r.k === 'aconc') { const rc = typeof r.ref === 'number' ? C(r.ref) : r.ref.c; out.push(C(r.arc).x - rc.x, C(r.arc).y - rc.y); }
       else if (r.k === 'aeqr') out.push(R(r.arc) - (typeof r.ref === 'number' ? R(r.ref) : r.ref.r));
-      else if (r.k === 'tanla') { const l = r.line, ll = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) || 1; const d = (-(l.b.y - l.a.y) * (C(r.arc).x - l.a.x) + (l.b.x - l.a.x) * (C(r.arc).y - l.a.y)) / ll; out.push(sgn(r) * d - R(r.arc)); }
+      else if (r.k === 'tanla') { const l = r.line, ll = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) || 1; const te = tanEnd(r); if (te) { out.push(((C(r.arc).x - te.x) * (l.b.x - l.a.x) + (C(r.arc).y - te.y) * (l.b.y - l.a.y)) / ll); } else { const d = (-(l.b.y - l.a.y) * (C(r.arc).x - l.a.x) + (l.b.x - l.a.x) * (C(r.arc).y - l.a.y)) / ll; out.push(sgn(r) * d - R(r.arc)); } }
       else if (r.k === 'aend') { const t = x[5 * r.arc + 3 + r.end]; out.push(C(r.arc).x + R(r.arc) * Math.cos(t) - r.at.x, C(r.arc).y + R(r.arc) * Math.sin(t) - r.at.y); }
       else out.push(R(r.arc) - r.value);
     }
