@@ -1,0 +1,28 @@
+// Touch UI for a phone: an in-app number keypad for the dimension box, so the OS keyboard never covers the model, and
+// the one-line gesture hint. Nothing here changes typing on a desktop: the keypad only appears on a coarse pointer.
+const coarse = () => window.matchMedia('(pointer: coarse)').matches;
+
+/** Wire the keypad buttons to the dimension field. On a touch device the field is read-only, so no OS keyboard opens. */
+export function setupTouch(input: HTMLInputElement): void {
+  const pad = document.getElementById('keypad');
+  if (!pad) return;
+  if (coarse()) { input.readOnly = true; input.inputMode = 'none'; pad.style.display = 'grid'; }
+  let fresh = false; // the box opens with a value selected, so the first digit must replace it, not append
+  input.addEventListener('focus', () => { fresh = true; });
+  input.addEventListener('select', () => { fresh = true; });
+  pad.querySelectorAll<HTMLButtonElement>('button').forEach((k) => (k.onclick = () => {
+    const v = k.dataset.k || '';
+    if (v === 'bs') { fresh = false; input.value = input.value.slice(0, -1); }
+    else if (v === '±') input.value = input.value.startsWith('-') ? input.value.slice(1) : '-' + input.value;
+    else { input.value = (fresh ? '' : input.value) + v; fresh = false; }
+  }));
+}
+
+/** The gesture line under the canvas: what one finger and two fingers do in this mode. */
+export function setTouchHint(mode: string): void {
+  const el = document.getElementById('ghint');
+  if (!el) return;
+  el.textContent = mode === 'sketch'
+    ? 'One finger: draw or pick · two fingers: pinch to zoom, drag to pan'
+    : 'One finger: orbit · two fingers: pinch to zoom, drag to pan';
+}
