@@ -1474,6 +1474,7 @@ const insPts = document.getElementById('inspts'); if (insPts) insPts.onclick = (
   try { const ps = parsePointList(t); ck(); for (const q of ps) sketch.push({ t: 'point', p: { x: q.x, y: q.y } } as unknown as Entity); props(); draw(); msg(`Insert Points: ${ps.length} point marker${ps.length > 1 ? 's' : ''} added (typed coordinates, not snapped). Markers only, not part of the profile.`); } catch (er) { msg((er as Error).message); }
 };
 $('finish').onclick = () => {
+  if (mode !== 'sketch') { msg(dlgKind ? 'No sketch is open. Your dialog values are kept: press OK to apply or Cancel.' : 'No sketch is open, nothing to finish.'); return; }
   if (!sketch.length) { editing = null; setMode('model'); msg('Empty sketch discarded.'); return; }
   let src: SketchSrc | null = null; let openOnly = false;
   try { src = snapshotSrc(); const prof = sketch.filter((e) => !e.cn && !isPt(e)); if (!prof.length) throw new Error('The sketch has only construction shapes or points. Draw at least one normal shape for the profile.'); let rl: Entity[]; try { rl = resolveLoops(prof); } catch (e) { if (!/^Open profile/.test((e as Error).message) || !prof.some((q) => q.t === 'line')) throw e; rl = prof; openOnly = true; } if (!openOnly) buildGeometry('extrude', rl, 1); sketch = rl; } catch (e) { msg((e as Error).message); return; }
