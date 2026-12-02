@@ -7,6 +7,7 @@ import { installViewerTools } from './viewer-tools';
 import { toOBJ, toSTEP, toDXF } from './exporters';
 import { importMeshFile, meshGeometry, isMeshImport, STEP_MESH_REFUSAL, MESH_MIX_REFUSAL, type MeshFeature } from './mesh-feature';
 import { setupTouch, setTouchHint } from './touch-ui';
+import { physView, boxOfPositions, type Phys } from './phys-card';
 import { solveSketch, solveCircleSketch, dofSketch, redundantSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
 import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
@@ -845,9 +846,9 @@ async function importShapesOf(f: Feature): Promise<any[]> {
 /** Volume of the kernel result, measured by OpenCascade, not from the display mesh. */
 /** A signature of the feature list, so a cached exact measurement is only used for the part it measured. */
 const sigOf = (fs: Feature[]) => fs.map((f) => [f.kind, f.depth, f.dir ?? '', f.plane ?? '', f.off ?? 0, f.depth2 ?? 0, JSON.stringify(f.sketch)].join('~')).join('|');
-let exactCache: { key: string; vol: number; area: number; cg: { x: number; y: number; z: number } | null } | null = null;
+let exactCache: ({ key: string } & ReturnType<typeof exactProps>) | null = null;
 /** Measure the exact volume of a part with the kernel, even when the part did not need the kernel to be drawn. */
-async function exactVolumeOf(fs: Feature[]): Promise<{ vol: number; area: number; cg: { x: number; y: number; z: number } | null } | null> {
+async function exactVolumeOf(fs: Feature[]): Promise<ReturnType<typeof exactProps> | null> {
   if (!fs.length) return null;
   try {
     const bs = await bodiesOf(fs);
@@ -2010,29 +2011,26 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.h
 
 // ---------- Inspect: physical properties (mass, volume, area, center of gravity) ----------
 
-function physProps() {
-  if (shown) { const e = exactProps(shown); return { bodies: shown.length, vol: e.vol, area: e.area, cg: e.cg, exact: true }; }
-  if (exactCache && exactCache.key === sigOf(features)) return { bodies: features.length, vol: exactCache.vol, area: exactCache.area, cg: exactCache.cg, exact: true };
+function physProps(): Phys {
+  const meshes = features.filter(isMesh);
+  if (meshes.length) return { bodies: features.length, mesh: true, bbox: boxOfPositions(features.map((f) => (f.geo.attributes.position ? (f.geo.attributes.position.array as ArrayLike<number>) : []))) };
+  if (shown) { const e = exactProps(shown); return { bodies: shown.length, ...e, exact: true }; }
+  if (exactCache && exactCache.key === sigOf(features)) { const { key: _k, ...e } = exactCache; return { bodies: features.length, ...e, exact: true }; }
   const geos = features.map((f) => f.geo);
   let V = 0, A = 0, cx = 0, cy = 0, cz = 0; const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const g of geos) { const pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
     for (let i = 0; i < n; i += 3) { a.fromBufferAttribute(pos, idx ? idx.getX(i) : i); b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1); c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2);
       const v = a.dot(b.clone().cross(c)) / 6; V += v; cx += (v * (a.x + b.x + c.x)) / 4; cy += (v * (a.y + b.y + c.y)) / 4; cz += (v * (a.z + b.z + c.z)) / 4;
       A += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2; } }
-  const s = V < 0 ? -1 : 1; V *= s; return { bodies: geos.length, vol: V, area: A, cg: V > 1e-12 ? { x: (cx * s) / V, y: (cy * s) / V, z: (cz * s) / V } : null, exact: false };
+  const s = V < 0 ? -1 : 1; V *= s; return { bodies: geos.length, vol: V, area: A, cg: V > 1e-12 ? { x: (cx * s) / V, y: (cy * s) / V, z: (cz * s) / V } : null, exact: false, bbox: boxOfPositions(geos.map((g) => g.attributes.position.array as ArrayLike<number>)) };
 }
 function physCard() {
-  if (!shown && features.length && !(exactCache && exactCache.key === sigOf(features))) {
+  if (!shown && features.length && !features.some(isMesh) && !(exactCache && exactCache.key === sigOf(features))) {
     void exactVolumeOf(features).then((e) => { if (e && document.getElementById('phys')) physCard(); });
   }
   let box = document.getElementById('phys');
   if (!box) { box = document.createElement('div'); box.id = 'phys'; box.style.cssText = 'position:fixed;left:50%;top:150px;transform:translateX(-50%);z-index:30;width:min(340px,94vw);background:#f4f6fa;border:1px solid #8a93a5;box-shadow:0 4px 14px #0004;border-radius:4px;font-size:12px'; document.body.appendChild(box); }
-  const p = physProps(); const d = MATS[matIdx][1]; const mass = (p.vol / 1000) * d / 1000; // mm3 -> cm3 -> g -> kg
-  const f = (x: number, k = 3) => (Math.abs(x) >= 1e5 ? x.toExponential(4) : x.toFixed(k));
-  box.innerHTML = `<h5 style="margin:0;padding:5px 8px;background:#cfd6e2;border-bottom:1px solid #b9c0cf;display:flex;justify-content:space-between">Physical properties<button id="physx" style="border:0;background:none;font-size:14px">\u2715</button></h5><div style="padding:8px;display:grid;gap:5px">`
-    + `<label>Material <select id="physmat" style="width:100%;margin-top:2px">${MATS.map((m, i) => `<option value="${i}"${i === matIdx ? ' selected' : ''}>${m[0]} (${m[1]} g/cm\u00B3)</option>`).join('')}</select></label>`
-    + (p.bodies ? `<div>Bodies: <b>${p.bodies}</b></div><div>Mass: <b>${f(mass, 5)} kg</b> (${f(mass * 1000, 2)} g, ${f(mass * 2.20462262, 5)} lb)</div><div>Volume: <b>${f(p.vol, 2)} mm\u00B3</b></div><div>Surface area: <b>${f(p.area, 2)} mm\u00B2</b></div>` + (p.cg ? `<div>Center of gravity (model axes, mm): X <b>${f(p.cg.x)}</b>  Y <b>${f(p.cg.y)}</b>  Z <b>${f(p.cg.z)}</b></div>` : '') + `<div style="color:#44586d;font-size:11px;line-height:1.35">${p.exact ? 'Measured by the geometry kernel on the exact solid.' : 'Approximate: measured on the display mesh.'}</div>` : '<div>No solid in the part yet. Extrude or revolve a sketch first.</div>')
-    + `<div style="color:#667;font-size:11px">Computed from the display mesh (a triangle approximation); no error bound is guaranteed. Curved faces are approximated, so volume, area and center of gravity are estimates. Density for the chosen material: ${MATS[matIdx][2]}. This is one reference value, real alloys, tempers and moisture differ, so check your own material data. Bodies that overlap are counted separately.</div></div>`;
+  box.innerHTML = `<h5 style="margin:0;padding:5px 8px;background:#cfd6e2;border-bottom:1px solid #b9c0cf;display:flex;justify-content:space-between">Physical properties<button id="physx" style="border:0;background:none;font-size:14px">\u2715</button></h5><div style="padding:8px;display:grid;gap:5px">${physView(physProps(), MATS, matIdx)}</div>`;
   (document.getElementById('physx') as HTMLElement).onclick = () => box!.remove();
   (document.getElementById('physmat') as HTMLSelectElement).onchange = (e) => { matIdx = +(e.target as HTMLSelectElement).value; physCard(); try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } };
 }
