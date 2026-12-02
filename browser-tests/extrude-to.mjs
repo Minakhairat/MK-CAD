@@ -13,10 +13,11 @@ const nbodies = async () => (await p.evaluate(() => window.__cad.volumes())).len
 const bbox = async () => p.evaluate(() => window.__cad.bbox());
 const txt = async (id) => p.$eval('#' + id, (e) => e.textContent);
 const shown = async (id) => p.$eval('#' + id, (e) => !!e.offsetParent);
-const set = async (id, v) => p.$eval('#' + id, (e, x) => (e.value = x), v);
+const set = async (id, v) => p.$eval('#' + id, (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
 const dlgOpen = async () => p.$eval('#dlg', (e) => e.classList.contains('show'));
 const near = (a, v, t = 3) => Math.abs(a - v) <= t;
-const editExtrude = async (name) => { await p.evaluate((nm) => { const n = [...document.querySelectorAll('#tree .node')].find((x) => new RegExp('^' + nm).test(x.textContent.trim())); if (n) n.click(); }, name); await w(700); await p.$eval('#editft', (e) => e.click()); await w(1200); await p.$eval('#finish', (e) => e.click()); await w(1200); };
+// Edit Feature opens the dialog on its own; pressing the sketch Finish button afterwards throws the edit away
+const editExtrude = async (name) => { await p.evaluate((nm) => { const n = [...document.querySelectorAll('#tree .node')].find((x) => new RegExp('^' + nm).test(x.textContent.trim())); if (n) n.click(); }, name); await w(700); await p.$eval('#editft', (e) => e.click()); await w(1400); };
 const openEdit = async (name) => { await p.evaluate((nm) => { const n = [...document.querySelectorAll('#tree .node')].find((x) => new RegExp('^' + nm).test(x.textContent.trim())); if (n) n.click(); }, name); await w(700); await p.$eval('#editft', (e) => e.click()); await w(1200); };
 
 ok('the Extrude dialog has a To direction button', (await p.$('[data-dir="to"]')) !== null);
