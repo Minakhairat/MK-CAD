@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { installViewerTools } from './viewer-tools';
 import { toOBJ, toSTEP, toDXF } from './exporters';
 import { importMeshFile, meshGeometry, isMeshImport, STEP_MESH_REFUSAL, MESH_MIX_REFUSAL, type MeshFeature } from './mesh-feature';
+import { setupTouch, setTouchHint } from './touch-ui';
 import { solveSketch, solveCircleSketch, dofSketch, redundantSketch, dofLineMarks, dofCircleMarks, getW, Con, L } from './solver';
 import { LINE_KINDS } from './solver-core';
 import { solveArcs } from './arc-solver-core';
@@ -80,7 +81,7 @@ function applyArcRels() {
   for (const c of cons) { const k = c.k as string; if (k !== 'aconc' && k !== 'aeqr') continue; const arc = c.l as unknown as Entity, ref = c.m as unknown as Entity; if (!sketch.includes(arc) || !sketch.includes(ref) || arc.t !== 'arc') continue;
     const rc = ref.t === 'arc' ? circle3(ref.a, ref.b, ref.m) : ref.t === 'circle' ? { c: ref.c, r: ref.r } : null; if (!rc) throw new Error('A reference of an arc constraint has no usable centre.');
     const nu = k === 'aconc' ? arcConcentric(arc, rc.c) : arcEqualRadius(arc, rc.r); if (!nu || nu.t !== 'arc') throw new Error('An arc constraint cannot be kept for this size.'); arc.a = nu.a; arc.b = nu.b; arc.m = nu.m; }
-  // Check every relation on the result: two constraints on one arc can disagree.
+  // Check every relation: two constraints on one arc can disagree.
   for (const c of cons) { const k = c.k as string; if (k !== 'aconc' && k !== 'aeqr') continue; const arc = c.l as unknown as Entity, ref = c.m as unknown as Entity; if (!sketch.includes(arc) || !sketch.includes(ref) || arc.t !== 'arc') continue;
     const rc = ref.t === 'arc' ? circle3(ref.a, ref.b, ref.m) : ref.t === 'circle' ? { c: ref.c, r: ref.r } : null, ac = circle3(arc.a, arc.b, arc.m); if (!rc || !ac) throw new Error('An arc constraint cannot be checked.');
     const bad = k === 'aconc' ? Math.hypot(ac.c.x - rc.c.x, ac.c.y - rc.c.y) > 1e-6 * Math.max(1, rc.r) : Math.abs(ac.r - rc.r) > 1e-6 * Math.max(1, rc.r);
@@ -195,7 +196,7 @@ function dimApply(e: Entity, w: Dim['w'], v: number) {
     for (const o of sketch) { // keep connected end points joined
       if (o === e) continue;
       for (const k of ['a', 'b'] as const) if ((o.t === 'line' || o.t === 'arc') && Math.hypot(o[k].x - old.x, o[k].y - old.y) < 1e-6) {
-        // A line end follows by position. An ARC end follows only when a stored arc-end-on-line-end relation says so.
+        // A line end follows by position; an ARC end only when a stored relation says so.
         if (o.t === 'arc' && !cons.some((c) => (c.k as string) === 'aend' && (c.l as unknown) === o && (c.m as unknown) === e && ((c.v ?? 0) & 1) === 1 && ((c.v ?? 0) >> 1 & 1) === (k === 'b' ? 1 : 0))) continue;
         o[k] = { ...nb }; }
     }
@@ -444,7 +445,7 @@ sk.addEventListener('pointerdown', (e) => {
       const lnsC = sketch.filter((e) => e.t === 'line' && (at(e.a) || at(e.b)));
       if (arcsHere.length + lnsC.length !== 2) { msg('Chamfer: exactly two curves (line or arc) must meet at that corner.'); return; }
       if (arcsHere.some((q) => usedByCon(q)) || lnsC.some((q) => usedByCon(q))) { msg('Chamfer: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
-      chmPt = best; chmStage = 0; filPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+      chmPt = best; chmStage = 0; filPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
       const inp = $<HTMLInputElement>('dimin'); inp.value = '2'; msg('Chamfer distance (mm): straight distance from the corner to each trim point. Type it, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
     }
     if (!isCh && arcsHere.length) {
@@ -452,17 +453,17 @@ sk.addEventListener('pointerdown', (e) => {
       const arcArc = arcsHere.length === 2 && lns.length === 0;
       if (!arcArc && (arcsHere.length !== 1 || lns.length !== 1)) { msg('Fillet: a corner needs exactly one line and one arc, or exactly two arcs, meeting there.'); return; }
       if (arcsHere.some((q) => usedByCon(q)) || lns.some((q) => usedByCon(q))) { msg('Fillet: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
-      filPt = best; chmPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px'; return;
+      filPt = best; chmPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px'; return;
     }
     const n = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6)).length;
     if (n !== 2) { msg(n < 2 ? nm + ': that point is not a corner of two lines.' : nm + ': more than two lines meet there.'); return; }
     if (isCh) { const cl = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6)); if (cl.some((l) => usedByCon(l))) { msg('Chamfer: lines with constraints or dimensions are refused (it would break them).'); return; } }
-    if (isCh) { chmPt = best; chmStage = 0; filPt = null; } else { filPt = best; chmPt = null; } dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+    if (isCh) { chmPt = best; chmStage = 0; filPt = null; } else { filPt = best; chmPt = null; } dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
     const inp = $<HTMLInputElement>('dimin'); inp.value = isCh ? '2' : String(filR); msg(isCh ? (tool === 'sch1' ? 'Chamfer distance (mm, both sides): type the value, then OK or Enter.' : 'Chamfer distance 1 (mm, along the first line of the corner): type it, then OK or Enter.') : 'Fillet radius (mm): type the value, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
   }
   if (tool === 'dim') {
     const h = dimHit(p); if (!h) { msg('Dimension: click a line, circle, arc or rectangle edge.'); return; }
-    dimTarget = { e: h.e, w: h.w, pos: p }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+    dimTarget = { e: h.e, w: h.w, pos: p }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
     const inp = $<HTMLInputElement>('dimin'); inp.value = String(+dimValue(h.e, h.w).toFixed(3)); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
   }
   if (tool === 'point') { sketch.push({ t: 'point', p: { x: p.x, y: p.y } } as unknown as Entity); ck(); props(); draw(); msg(`Point at X ${p.x} Y ${p.y} mm. It is a marker only and is not part of the profile.`); return; }
@@ -535,7 +536,7 @@ sk.addEventListener('pointerdown', (e) => {
   if (tool === 'rpoly' || tool === 'cpoly') {
     segPts.push(p);
     if (segPts.length === 2) { const [c, v] = segPts; segPts = []; if (Math.hypot(v.x - c.x, v.y - c.y) < 1e-9) { msg('Polygon: the vertex must differ from the centre.'); draw(); return; }
-      regPts = { c, v, circ: tool === 'cpoly' }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 170) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+      regPts = { c, v, circ: tool === 'cpoly' }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
       const inp = $<HTMLInputElement>('dimin'); inp.value = String(regN); msg('Polygon sides: type the number (3 to 100), then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); }
     hover = p; draw(); return;
   }
@@ -788,7 +789,7 @@ const camera3 = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
 camera3.up.set(0, 0, 1);
 const controls = new OrbitControls(camera3, v3);
 scene.add(new THREE.AmbientLight(0xffffff, 0.75)); const dl = new THREE.DirectionalLight(0xffffff, 1.1); dl.position.set(50, -80, 100); scene.add(dl);
-// Ground grid and X/Y axes follow the camera, so a far part stays on the lines.
+// Grid and X/Y axes follow the camera.
 let gridH: THREE.GridHelper | null = null; let gridKey = ''; let axisHalf = 0;
 const axisX = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xb03030 }));
 const axisY = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x2f8f4a }));
@@ -995,7 +996,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.o
 function setMode(m: Mode) {
   mode = m; $('sk').style.display = m === 'sketch' ? 'block' : 'none'; $('v3').style.display = m === 'sketch' ? 'none' : 'block';
   $('tabsk').style.display = m === 'sketch' ? '' : 'none'; $('vc').style.display = $('nav').style.display = m === 'sketch' ? 'none' : '';
-  $('fin2').classList.toggle('show', m === 'sketch'); showTab(m === 'sketch' ? 'sketch' : 'model'); resize(); tree(); props(); refreshButtons();
+  $('fin2').classList.toggle('show', m === 'sketch'); showTab(m === 'sketch' ? 'sketch' : 'model'); resize(); tree(); props(); refreshButtons(); setTouchHint(m);
 }
 function refreshButtons() {
   const model = mode === 'model';
@@ -1336,7 +1337,7 @@ function faceFromRay(rc: THREE.Raycaster): FaceHit | string {
   if (k < 0) return 'That face is not parallel to the X, Y or Z plane (it is curved or slanted). Only flat faces parallel to the X, Y or Z planes can be sketched on for now.';
   const v0 = new THREE.Vector3().fromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute, h.face.a).applyMatrix4(mesh.matrixWorld);
   const c = Math.round([v0.x, v0.y, v0.z][k] * 1e5) / 1e5; const sgn = [n.x, n.y, n.z][k] > 0 ? 1 : -1;
-  // plane normals: XY +Z, YZ +X, XZ -Y; a flipped plane reverses it.
+  // plane normals: XY +Z, YZ +X, XZ -Y (flipped reverses).
   const plane: PlaneId = k === 2 ? 'XY' : k === 0 ? 'YZ' : 'XZ'; const base = k === 1 ? -1 : 1; const flip = sgn !== base;
   const off = (flip ? -1 : 1) * base * c;
   return { plane, off: off === 0 ? 0 : off, flip, text: `${'XYZ'[k]} = ${c} mm, facing ${sgn > 0 ? '+' : '-'}${'XYZ'[k]}` };
@@ -1910,6 +1911,7 @@ $('newdoc').onclick = () => {
   try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ }
   msg('New part started. The previous model is gone from this browser; Open a saved file to get it back.');
 };
+setupTouch($('dimin') as HTMLInputElement);
 $('imp').onclick = () => ($('impfile') as HTMLInputElement).click();
 ($('impfile') as HTMLInputElement).onchange = async (e) => {
   const el = e.target as HTMLInputElement; const f = el.files?.[0]; el.value = '';
@@ -1990,7 +1992,7 @@ try { const t = localStorage.getItem('cadlite'); if (t) load(t); } catch { /* ig
 })();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !location.hostname.match(/^(localhost|127\.)/)) addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
-// Touch: two fingers pinch to zoom and pan; one finger places points like a click.
+// Touch: two fingers pinch and pan; one finger places a point.
 const tpts = new Map<number, { x: number; y: number }>(); let pinch: { d: number; mx: number; my: number } | null = null;
 const tinfo = () => { const a = [...tpts.values()]; return { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) || 1, mx: (a[0].x + a[1].x) / 2, my: (a[0].y + a[1].y) / 2 }; };
 let replaying = false; let held: { id: number; init: PointerEventInit; t: number } | null = null;
