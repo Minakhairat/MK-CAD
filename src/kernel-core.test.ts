@@ -19,6 +19,11 @@ near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(30, 20, 60, 40)],
 near(V(buildBodies(R, [plate, { kind: 'extrude', sketch: [rect(10, 10, 20, 20), { t: 'circle', c: { x: 15, y: 15 }, r: 2 }], depth: 3, op: 'join' }])), 12000 + (100 - Math.PI * 4) * 3 * 0, 0.01, 'join inside the part adds nothing') ;
 const ring = buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), { t: 'circle', c: { x: 10, y: 10 }, r: 4 }], depth: 5 }]);
 near(V(ring), (400 - Math.PI * 16) * 5, 0.01, 'sketch with inner circle is a ring');
+// Overlapping closed shapes fuse into their union. Before this, a corner of one lying inside the other made it a hole,
+// so the two shapes cut each other and the volume came out far too small (1875 and 1500 instead of 3875 and 3500).
+near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), rect(15, 15, 35, 35)], depth: 5 }])), 3875, 0.01, 'two overlapping squares fuse (union 775 mm2 x 5 mm)');
+near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 20, 20), rect(10, 10, 30, 30)], depth: 5 }])), 3500, 0.01, 'overlapping squares whose corner lies inside the other still fuse');
+near(V(buildBodies(R, [{ kind: 'extrude', sketch: [rect(0, 0, 40, 40), rect(5, 5, 35, 35), rect(10, 10, 30, 30)], depth: 5 }])), 5500, 0.01, 'three nested squares alternate solid, hole, solid');
 let t2 = false; try { buildBodies(R, [{ ...join }]); } catch { t2 = true; } if (!t2) { console.error('FAIL join without a body'); process.exit(1); } console.log('ok join without a body rejected');
 // Fillet / chamfer / shell on a 40x30x10 plate
 const fv = (k: any, size: number, edges: any) => V(buildBodies(R, [plate, { kind: k, sketch: [], depth: size, edges }]));
