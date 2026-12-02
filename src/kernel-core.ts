@@ -508,8 +508,16 @@ function draftBody(b: Replicad.Shape3D, f: Spec): Replicad.Shape3D {
   if (!isFinite(ang) || Math.abs(ang) < 0.01) throw new Error('Draft: the angle must be at least 0.01 degrees (it can be negative).');
   if (Math.abs(ang) > 50) throw new Error('Draft: the geometry kernel fails above 50 degrees, so the angle must be between -50 and 50.');
   const [lo] = bb(b);
-  const side: any[] = ((b as any).faces as any[]).filter((fc) => { try { if (fc.geomType !== 'PLANE') return false; const n = fc.normalAt(); return Math.abs(n.z) < 1e-6; } catch { return false; } });
-  if (!side.length) throw new Error('Draft: this solid has no flat side faces standing up from its bottom face, so there is nothing to draft. Curved side faces are not drafted yet.');
+  const upright = (fc: any) => { try { if (fc.geomType !== 'PLANE') return false; const n = fc.normalAt(); return Math.abs(n.z) < 1e-6; } catch { return false; } };
+  let side: any[];
+  if (f.fpick && f.fpick.length) {
+    // Only the faces picked in the 3D view are tilted.
+    side = facesNear(b, f.fpick).filter(upright);
+    if (!side.length) throw new Error('Draft: the face you picked is horizontal (parallel to the bottom face), so there is nothing to tilt. Pick a side face.');
+  } else {
+    side = ((b as any).faces as any[]).filter(upright);
+    if (!side.length) throw new Error('Draft: this solid has no flat side faces standing up from its bottom face, so there is nothing to draft. Curved side faces are not drafted yet.');
+  }
   const v0 = measure(b);
   let out: Replicad.Shape3D;
   try { out = (b as any).draft(ang, (() => ({ find: () => side })) as any, planeAt(lo[2])) as Replicad.Shape3D; }
