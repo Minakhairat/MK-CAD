@@ -6,6 +6,11 @@ const coarse = () => window.matchMedia('(pointer: coarse)').matches;
 /** Wire the keypad buttons to the dimension field. On a touch device the field is read-only, so no OS keyboard opens. */
 export function setupTouch(input: HTMLInputElement): void {
   setupNumpad();
+  // On a phone the Model browser slides over the dialogs. A dialog that opens from it (Edit Feature) must not stay hidden behind it.
+  const drawer = document.getElementById('browser');
+  const dlgs = ['dlg', 'mdlg', 'xdlg', 'wadlg'].map((i) => document.getElementById(i)).filter((e): e is HTMLElement => !!e);
+  const mo = new MutationObserver(() => { if (window.innerWidth <= 800 && drawer && drawer.classList.contains('open') && dlgs.some((d) => d.classList.contains('show'))) drawer.classList.remove('open'); });
+  dlgs.forEach((d) => mo.observe(d, { attributes: true, attributeFilter: ['class'] }));
   const pad = document.getElementById('keypad');
   if (!pad) return;
   if (coarse()) { input.readOnly = true; input.inputMode = 'none'; pad.style.display = 'grid'; }
