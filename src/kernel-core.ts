@@ -157,10 +157,11 @@ const ptIntoFrame = (p: number[], P: Plane): number[] => (P === 'XZ' ? [p[0], p[
 export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Replicad.Shape3D[] {
   measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); mkPlane = (n, o) => (R as any).makePlane(n, o); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
   let bodies: Replicad.Shape3D[] = [...(seed ?? [])];
-  let basePlane: Plane = 'XY'; let baseSeen = false; // the sketch plane of the part's first feature
+  // The sketch plane each body was built on, so a modifier works in that body's own frame. null means the body was
+  // fused from shapes built on different planes, so it has no single frame.
+  let bpl: (Plane | null)[] = bodies.map(() => 'XY' as Plane);
   feats.forEach((f, i) => {
     if (f.sup) return; // suppressed: not built, the bodies from the features before it stand
-    if (!baseSeen && f.plane && (f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil')) { basePlane = f.plane; baseSeen = true; }
     if (f.kind === 'hole') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
@@ -227,48 +228,48 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const probe = toW(R.makeCylinder(c.r, h, [c.c.x, c.c.y, z0], [0, 0, 1]));
       const allTools: Replicad.Shape3D[] = [];
       for (const [ox, oy] of offs) allTools.push(...buildTools(ox, oy));
-      const out: Replicad.Shape3D[] = []; let changed = false;
-      for (const b of bodies) { if (!touches(b, probe)) { out.push(b); continue; } let r = b; for (const t of allTools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); }
+      const out: Replicad.Shape3D[] = []; const opl: (Plane | null)[] = []; let changed = false;
+      bodies.forEach((b, k) => { if (!touches(b, probe)) { out.push(b); opl.push(bpl[k]); return; } let r = b; for (const t of allTools) r = r.cut(t); if (Math.abs(vol(R, b) - vol(R, r)) > 1e-6) changed = true; out.push(r); opl.push(bpl[k]); });
       if (!changed) throw new Error('Hole: the hole is not on the solid (check the X/Y position).');
-      bodies = out; return;
+      bodies = out; bpl = opl; return;
     }
     if (f.kind === 'import') {
       const im = f.shapes ?? [];
       if (!im.length) throw new Error(`Feature ${i + 1}: Import has no solid in that STEP file.`);
-      bodies = bodies.concat(im); return;
+      bodies = bodies.concat(im); bpl = [...bpl, ...im.map(() => 'XY' as Plane)]; return;
     }
     if (f.kind === 'mirror') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Mirror needs an existing solid.`);
       const mpl = f.plane ?? 'XY', moff = f.off ?? 0;
       if (!isFinite(moff) || Math.abs(moff) > 10000) throw new Error('Mirror: the plane offset must be a number between -10000 and 10000 mm.');
-      const out: Replicad.Shape3D[] = [];
-      for (const b of bodies) {
+      const out: Replicad.Shape3D[] = []; const opl: (Plane | null)[] = [];
+      bodies.forEach((b, k) => {
         const m = (b as any).clone().mirror(mpl) as Replicad.Shape3D;
         const moved = moff ? ((m as any).translate(...(mpl === 'XY' ? [0, 0, 2 * moff] : mpl === 'YZ' ? [2 * moff, 0, 0] : [0, -2 * moff, 0])) as Replicad.Shape3D) : m;
-        if (f.keep !== false) out.push(b);
-        out.push(moved);
-      }
-      bodies = out; return;
+        if (f.keep !== false) { out.push(b); opl.push(bpl[k]); }
+        out.push(moved); opl.push(bpl[k]);
+      });
+      bodies = out; bpl = opl; return;
     }
     if (f.kind === 'pattern') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Pattern needs an existing solid.`);
       const pat = f.pat ?? 'rect';
       const whole = (v: number | undefined, d: number, lo: number, hi: number) => { const n = v ?? d; if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`Pattern: the counts must be whole numbers from ${lo} to ${hi}.`); return n; };
-      const out: Replicad.Shape3D[] = [];
+      const out: Replicad.Shape3D[] = []; const opl: (Plane | null)[] = [];
       if (pat === 'rect') {
         const nx = whole(f.pcn, 2, 1, 50), ny = whole(f.pcn2, 1, 1, 50), dx = f.psp ?? 0, dy = f.psp2 ?? 0;
         if (!isFinite(dx) || !isFinite(dy)) throw new Error('Pattern: the spacing must be a number.');
         if (nx === 1 && ny === 1) throw new Error('Pattern: at least one direction needs 2 copies or more.');
         if (nx * ny * bodies.length > 200) throw new Error('Pattern: that would make more than 200 solids.');
-        for (const b of bodies) for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) out.push(ix === 0 && iy === 0 ? b : ((b as any).clone().translate(ix * dx, iy * dy, 0) as Replicad.Shape3D));
-        bodies = out; return;
+        bodies.forEach((b, k) => { for (let ix = 0; ix < nx; ix++) for (let iy = 0; iy < ny; iy++) { out.push(ix === 0 && iy === 0 ? b : ((b as any).clone().translate(ix * dx, iy * dy, 0) as Replicad.Shape3D)); opl.push(bpl[k]); } });
+        bodies = out; bpl = opl; return;
       }
       if (pat !== 'circ') throw new Error('Pattern: the type must be rectangular or circular.');
       const n = whole(f.pcn, 4, 2, 100), ang = f.pang ?? 360;
       if (!isFinite(ang) || ang === 0 || Math.abs(ang) > 360) throw new Error('Pattern: the total angle must be a number between -360 and 360, and not 0.');
       if (n * bodies.length > 200) throw new Error('Pattern: that would make more than 200 solids.');
-      for (const b of bodies) for (let k = 0; k < n; k++) out.push(k === 0 ? b : ((b as any).clone().rotate((k * ang) / n, [0, 0, 0], [0, 0, 1]) as Replicad.Shape3D));
-      bodies = out; return;
+      bodies.forEach((b, k0) => { for (let k = 0; k < n; k++) { out.push(k === 0 ? b : ((b as any).clone().rotate((k * ang) / n, [0, 0, 0], [0, 0, 1]) as Replicad.Shape3D)); opl.push(bpl[k0]); } });
+      bodies = out; bpl = opl; return;
     }
     if (f.kind === 'combine') {
       if (bodies.length < 2) throw new Error(`Feature ${i + 1}: Combine needs at least two separate solids. Create a second New Solid first.`);
@@ -286,9 +287,9 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const vt = vol(R, t);
       if (cop === 'cut' && !(vol(R, res) < vt - 1e-6)) throw new Error('Combine: Subtract: the tool body does not overlap the target body, so nothing was removed.');
       if (cop === 'intersect' && !(vol(R, res) > 1e-6)) throw new Error('Combine: Intersect: the two bodies do not overlap, so the result is empty.');
-      const out: Replicad.Shape3D[] = [];
-      bodies.forEach((b, k) => { if (k === wi - 1) return; out.push(k === ti - 1 ? res : b); });
-      bodies = out; return;
+      const out: Replicad.Shape3D[] = []; const opl: (Plane | null)[] = [];
+      bodies.forEach((b, k) => { if (k === wi - 1) return; out.push(k === ti - 1 ? res : b); opl.push(bpl[k]); });
+      bodies = out; bpl = opl; return;
     }
     if (f.kind === 'split') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Split needs an existing solid.`);
@@ -307,10 +308,11 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const nx = (-dy / L) * (w / 2), ny = (dx / L) * (w / 2);
       const raw = (R as any).draw([ln.a.x + nx, ln.a.y + ny]).lineTo([ln.b.x + nx, ln.b.y + ny]).lineTo([ln.b.x - nx, ln.b.y - ny]).lineTo([ln.a.x - nx, ln.a.y - ny]).close().sketchOnPlane('XY', 0).extrude(f.depth) as Replicad.Shape3D;
       const rs = toPlane(orientSolid(offZ(raw, f.off), f.orient), f.plane);
-      let acc = rs; const rest: Replicad.Shape3D[] = []; let joined = 0;
-      for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
-      if (!joined) throw new Error('Rib: the wall must touch the part. Move the line so the wall reaches a solid.');
-      bodies = [...rest, acc]; return;
+      let acc = rs; const rest: Replicad.Shape3D[] = []; const rpl: (Plane | null)[] = []; const jpl: (Plane | null)[] = [];
+      bodies.forEach((b, k) => { if (touches(b, acc)) { acc = acc.fuse(b); jpl.push(bpl[k]); } else { rest.push(b); rpl.push(bpl[k]); } });
+      if (!jpl.length) throw new Error('Rib: the wall must touch the part. Move the line so the wall reaches a solid.');
+      const rp = f.plane ?? 'XY';
+      bodies = [...rest, acc]; bpl = [...rpl, jpl.every((q) => q === rp) ? rp : null]; return;
     }
     if (f.kind === 'thread') {
       const c = f.sketch.find((e) => e.t === 'circle') as unknown as { c: { x: number; y: number }; r: number } | undefined;
@@ -340,12 +342,13 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       }
       const placed = place(cyl.fuse(sweep));
       if (op === 'join' && bodies.length) {
-        let acc = placed; const rest: Replicad.Shape3D[] = []; let joined = 0;
-        for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
-        if (!joined) throw new Error('Thread: Join needs the threaded shaft to touch the part.');
-        bodies = [...rest, acc]; return;
+        let acc = placed; const rest: Replicad.Shape3D[] = []; const rpl: (Plane | null)[] = []; const jpl: (Plane | null)[] = [];
+        bodies.forEach((b, k) => { if (touches(b, acc)) { acc = acc.fuse(b); jpl.push(bpl[k]); } else { rest.push(b); rpl.push(bpl[k]); } });
+        if (!jpl.length) throw new Error('Thread: Join needs the threaded shaft to touch the part.');
+        const tp = f.plane ?? 'XY';
+        bodies = [...rest, acc]; bpl = [...rpl, jpl.every((q) => q === tp) ? tp : null]; return;
       }
-      bodies.push(placed); return;
+      bodies.push(placed); bpl.push(f.plane ?? 'XY'); return;
     }
     if (f.kind === 'direct') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Direct needs an existing solid.`);
@@ -374,14 +377,25 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const nm = f.kind === 'fillet' ? 'Fillet' : f.kind === 'chamfer' ? 'Chamfer' : f.kind === 'shell' ? 'Shell' : 'Draft';
       if (!bodies.length) throw new Error(`Feature ${i + 1}: ${nm} needs an existing solid.`);
       if (f.kind !== 'draft' && !(f.depth > 0)) throw new Error(`${nm}: the size must be greater than 0.`);
-      const MP = f.plane ?? basePlane;
-      if (MP === 'XY') { bodies = bodies.map((b) => modify(b, f, nm)); return; }
-      // A part sketched on XZ or YZ is filleted/chamfered/shelled/drafted in its own frame, then turned back.
-      const fIn: Spec = { ...f, epick: (f.epick ?? []).map((q) => ptIntoFrame(q, MP)), fpick: (f.fpick ?? []).map((q) => ptIntoFrame(q, MP)) };
-      bodies = bodies.map((b) => outOfFrame(modify(intoFrame(b, MP), fIn, nm), MP));
+      // Every body is modified in its own sketch frame, so a part whose solids were sketched on different planes works.
+      // A body fused from shapes on different planes has no single frame: the shorthand edge sets and Draft are refused
+      // on it, while edges and faces you pick in the 3D view still work (a pick matches the same edge in any frame).
+      const shorthand = f.kind !== 'draft' && (f.edges ?? 'all') !== 'picked';
+      bodies = bodies.map((b, k) => {
+        const P = bpl[k] ?? null;
+        if (P === null) {
+          if (f.kind === 'draft' || shorthand) throw new Error(f.kind === 'draft'
+            ? `${nm}: body ${k + 1} is fused from shapes sketched on different planes, so it has no single bottom face to keep as the neutral plane. Apply Draft before joining them.`
+            : `${nm}: body ${k + 1} is fused from shapes sketched on different planes, so the "${f.edges ?? 'all'}" edge choice has no single meaning on it. Pick the edges in the 3D view instead.`);
+          return modify(b, f, nm);
+        }
+        if (P === 'XY') return modify(b, f, nm);
+        const fIn: Spec = { ...f, epick: (f.epick ?? []).map((q) => ptIntoFrame(q, P)), fpick: (f.fpick ?? []).map((q) => ptIntoFrame(q, P)) };
+        return outOfFrame(modify(intoFrame(b, P), fIn, nm), P);
+      });
       return;
     }
-    if (f.kind === 'coil') { if ((f.op ?? 'new') !== 'new') throw new Error('Coil together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(coilSolid(R, f.sketch, f.pitch ?? 0, f.depth), f.off), f.orient), f.plane)); return; }
+    if (f.kind === 'coil') { if ((f.op ?? 'new') !== 'new') throw new Error('Coil together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(coilSolid(R, f.sketch, f.pitch ?? 0, f.depth), f.off), f.orient), f.plane)); bpl.push(f.plane ?? 'XY'); return; }
     if (f.kind === 'revolve') {
       const ang = f.rang ?? 360;
       if (!isFinite(ang) || !(ang > 0) || ang > 360) throw new Error('Revolve: the angle must be more than 0 and at most 360 degrees.');
@@ -397,8 +411,8 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       }
       const s = toPlane(orientSolid(offZ(revolveSolid(R, prof, ang, rax), f.off), f.orient), f.plane);
       const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
-      if (op === 'new') { bodies.push(s); return; }
-      bodies = combineInto(R, bodies, s, op, n); return;
+      if (op === 'new') { bodies.push(s); bpl.push(f.plane ?? 'XY'); return; }
+      { const r = combineInto(R, bodies, s, op, n, bpl, f.plane ?? 'XY'); bodies = r.shapes; bpl = r.planes; } return;
     }
     if (f.kind !== 'extrude' && f.kind !== 'sweep' && f.kind !== 'loft') throw new Error('Revolve together with Join/Cut/Intersect is not supported yet.');
     if (f.dir === 'asym' && !((f.depth2 ?? 0) >= 0)) throw new Error('Asymmetric: distance B must be 0 or more.');
@@ -422,31 +436,33 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
     }
     if (f.thru) { if (!bodies.length) throw new Error(`Feature ${i + 1}: Cut needs an existing solid. Create a New Solid first.`); const M = Math.max(...bodies.flatMap((b) => bb(b).flat().map(Math.abs))); fdepth = 2 * (Math.sqrt(3) * M + Math.abs(f.off ?? 0) + 1); }
     const [z0, h] = span(fdepth, f.dir, f.depth2 ?? 0); const built = f.kind === 'sweep' ? sweepSolid(R, f.sketch, f.path ?? []) : f.kind === 'loft' ? loftSolid(R, f.sketch, f.s2 ?? [], f.depth) : taper ? extrudeTapered(R, f.sketch, h, z0, f.dir === 'flip', taper) : extrudeSolid(R, f.sketch, h, z0); const s = toPlane(orientSolid(offZ(built, f.off), f.orient), f.plane); const op = f.op ?? 'new'; const n = `Feature ${i + 1}`;
-    if (op === 'new') { bodies.push(s); return; }
+    if (op === 'new') { bodies.push(s); bpl.push(f.plane ?? 'XY'); return; }
     if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
-    bodies = combineInto(R, bodies, s, op, n);
+    { const r = combineInto(R, bodies, s, op, n, bpl, f.plane ?? 'XY'); bodies = r.shapes; bpl = r.planes; }
   });
   return bodies;
 }
 
 /** Join, Cut or Intersect one new solid with the bodies built so far. Shared by Extrude, Sweep, Loft and Revolve. */
-function combineInto(R: R, bodies: Replicad.Shape3D[], s: Replicad.Shape3D, op: Op, n: string): Replicad.Shape3D[] {
+function combineInto(R: R, bodies: Replicad.Shape3D[], s: Replicad.Shape3D, op: Op, n: string, bpl: (Plane | null)[], sPlane: Plane): { shapes: Replicad.Shape3D[]; planes: (Plane | null)[] } {
   if (!bodies.length) throw new Error(`${n}: ${op === 'join' ? 'Join' : op === 'cut' ? 'Cut' : 'Intersect'} needs an existing solid. Create a New Solid first.`);
   if (op === 'join') {
-    let acc = s; const rest: Replicad.Shape3D[] = []; let joined = 0;
-    for (const b of bodies) { if (touches(b, acc)) { acc = acc.fuse(b); joined++; } else rest.push(b); }
-    if (!joined) throw new Error(`${n}: Join: the new shape must touch an existing solid.`);
-    return [...rest, acc];
+    let acc = s; const rest: Replicad.Shape3D[] = []; const rpl: (Plane | null)[] = []; const jpl: (Plane | null)[] = [];
+    bodies.forEach((b, k) => { if (touches(b, acc)) { acc = acc.fuse(b); jpl.push(bpl[k]); } else { rest.push(b); rpl.push(bpl[k]); } });
+    if (!jpl.length) throw new Error(`${n}: Join: the new shape must touch an existing solid.`);
+    // the fused body keeps a single frame only if everything in it was sketched on the same plane
+    const same = jpl.every((q) => q === sPlane);
+    return { shapes: [...rest, acc], planes: [...rpl, same ? sPlane : null] };
   }
-  const out: Replicad.Shape3D[] = []; let changed = false;
-  for (const b of bodies) {
-    if (!touches(b, s)) { if (op === 'cut') out.push(b); continue; }
+  const out: Replicad.Shape3D[] = []; const opl: (Plane | null)[] = []; let changed = false;
+  bodies.forEach((b, k) => {
+    if (!touches(b, s)) { if (op === 'cut') { out.push(b); opl.push(bpl[k]); } return; }
     const r = op === 'cut' ? b.cut(s) : b.intersect(s); const vb = vol(R, b), vr = vol(R, r);
     if (op === 'cut' ? Math.abs(vb - vr) > 1e-6 : vr > 1e-6) changed = true;
-    if (vr > 1e-6) out.push(r);
-  }
+    if (vr > 1e-6) { out.push(r); opl.push(bpl[k]); }
+  });
   if (!changed) throw new Error(`${n}: ${op === 'cut' ? 'Cut' : 'Intersect'}: the shape does not overlap any solid.${op === 'cut' ? ' The direction points away from the part: press the direction (flip) button and try again.' : ''}`);
-  return out;
+  return { shapes: out, planes: opl };
 }
 
 let measure: (s: Replicad.Shape3D) => number = () => 0;
