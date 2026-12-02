@@ -1,0 +1,40 @@
+// Cancel in the Extrude dialog while editing: the model must be unchanged, and the button must say so.
+import puppeteer from 'puppeteer-core';
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'] });
+const url = process.argv[2]; const w=(t=300)=>new Promise(r=>setTimeout(r,t)); let bad=0; const ok=(n,c)=>{console.log(c?'ASSERT OK':'ASSERT FAIL',n);if(!c)bad=1;};
+const p = await b.newPage(); await p.setViewport({width:1280,height:800});
+p.on('pageerror',e=>{console.log('PAGEERR',e.message.slice(0,200));bad=1});
+await p.goto(url,{waitUntil:'domcontentloaded',timeout:60000});await w(2000);await p.evaluate(()=>localStorage.clear());await p.goto(url,{waitUntil:'domcontentloaded',timeout:60000});await w(2500);
+const box=async()=>p.$eval('#sk',e=>{const q=e.getBoundingClientRect();return {x:q.x,y:q.y,w:q.width,h:q.height}});
+const click=async(wx,wy)=>{const q=await box();await p.mouse.click(q.x+q.w/2+(wx-20)*6,q.y+q.h/2-(wy-15)*6);await w(150)};
+const msg=()=>p.$eval('#msg',e=>e.textContent);
+const rect=async(a,b2,c,d)=>{await p.click('[data-tool="rect"]');await click(a,b2);await click(c,d);await p.keyboard.press('Escape');await w(200);const dm=await p.$('#dimcancel');if(dm){try{await dm.click()}catch{}}await p.keyboard.press('Escape');await w(200);};
+const snap=()=>p.evaluate(()=>({f:JSON.parse(window.__cad.serialize()).features,v:window.__cad.volumes().map(x=>+x.toFixed(4)),bb:window.__cad.bbox()}));
+await p.click('#startsk');await p.click('#ppxy');await w(300);await rect(0,0,20,20);
+await p.$eval('#finish',e=>e.click());await w(800);await p.$eval('#extrude',e=>e.click());await w(400);
+await p.$eval('#depth',e=>e.value='10');await p.$eval('#dok',e=>e.click());await w(4000);
+const before=await snap();console.log('before',JSON.stringify(before.v),JSON.stringify(before.bb));
+ok('start: one 20x20x10 solid, 4000',before.f.length===1&&Math.abs(before.v[0]-4000)<1);
+// edit the sketch: add a second rectangle, finish, change depth to 99, then Cancel
+await p.evaluate(()=>{const n=[...document.querySelectorAll('#tree .node')].find(x=>/^Sketch1$/.test(x.textContent.trim()));n.ondblclick(new MouseEvent('dblclick'))});await w(1500);
+await rect(30,0,50,20);
+await p.$eval('#finish',e=>e.click());await w(800);
+ok('editing opens the Extrude dialog',await p.$eval('#dlg',e=>e.classList.contains('show')));
+await p.$eval('#depth',e=>e.value='99');
+await p.$eval('#dcancel',e=>e.click());await w(800);
+const m=await msg();console.log('msg',m);
+ok('Cancel says the edit was cancelled and Extrusion1 is unchanged',/edit cancelled/i.test(m)&&/Extrusion1 is unchanged/.test(m));
+ok('the dialog is closed',!(await p.$eval('#dlg',e=>e.classList.contains('show'))));
+const after=await snap();console.log('after',JSON.stringify(after.v),JSON.stringify(after.bb));
+ok('saved features are identical before and after (sketch, depth, plane, op)',JSON.stringify(before.f)===JSON.stringify(after.f));
+ok('volumes are identical before and after',JSON.stringify(before.v)===JSON.stringify(after.v));
+ok('bounding box is identical before and after',JSON.stringify(before.bb)===JSON.stringify(after.bb));
+ok('no unfinished sketch was left behind',!/not used yet/.test(await p.$eval('#tree',e=>e.innerText)));
+// cancel of a NEW extrude keeps the sketch and says so
+await p.click('#startsk');await p.click('#ppxy');await w(300);await rect(60,0,70,10);
+await p.$eval('#finish',e=>e.click());await w(800);await p.$eval('#extrude',e=>e.click());await w(400);
+await p.$eval('#dcancel',e=>e.click());await w(500);
+const m2=await msg();console.log('msg2',m2);
+ok('cancel of a new Extrude says the sketch is kept',/cancelled/i.test(m2)&&/sketch is kept/.test(m2)&&/not used yet/.test(await p.$eval('#tree',e=>e.innerText)));
+ok('model still identical after the second cancel',JSON.stringify((await snap()).f)===JSON.stringify(before.f));
+await b.close();console.log('DONE bad='+bad);process.exit(bad);
