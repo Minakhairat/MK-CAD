@@ -501,3 +501,23 @@ ribRej({ depth: 0 }, /height must be greater than 0/, 'a rib with no height is r
 ribRej({ sketch: [rect(0, 0, 10, 10)] }, /needs one straight line/, 'a rib without a line is rejected');
 ribRej({ sketch: [lineE(0, 100, 40, 100)] }, /must touch the part/, 'a rib whose wall misses the part is rejected');
 ribRej({}, /needs an existing solid/, 'a rib with no body is rejected', []);
+// Fillet / Chamfer / Shell / Draft on a part sketched on XZ or YZ: the same operations run in the part's own frame,
+// so the picked "vertical" edges and the "top" face are the part's, not the world's.
+const cornerA = (r: number) => r * r * (1 - Math.PI / 4);
+const modOf = (kind: 'fillet' | 'chamfer' | 'shell' | 'draft', depth: number, extra: Partial<Spec> = {}): Spec => ({ kind, sketch: [], depth, ...extra });
+const sidePlate = (P: 'XZ' | 'YZ') => (P === 'XZ' ? plateXZ : plateYZ);
+for (const P of ['XZ', 'YZ'] as const) {
+  near(V(buildBodies(R, [sidePlate(P), modOf('fillet', 3, { edges: 'vertical' })])), 12000 - 4 * cornerA(3) * 10, 0.01, `fillet r3 on the 4 upright edges of a ${P} plate removes 4 corner rounds`);
+  near(V(buildBodies(R, [sidePlate(P), modOf('chamfer', 2, { edges: 'vertical' })])), 12000 - 4 * 2 * 2 / 2 * 10, 0.01, `chamfer 2 on the 4 upright edges of a ${P} plate removes 4 corner cuts`);
+  near(V(buildBodies(R, [sidePlate(P), modOf('shell', 2, { edges: 'top' })])), 12000 - 36 * 26 * 8, 0.01, `shell 2 open on the top face of a ${P} plate leaves the 2 mm walls`);
+  near(V(buildBodies(R, [sidePlate(P), modOf('draft', 5)])), 11397.785, 0.01, `draft 5 degrees on a ${P} plate matches the XY result`);
+}
+// Picked edges and faces are picked in the 3D view in world coordinates: an XZ plate's upright edge at sketch (0,0)
+// runs along world Y at x 0, z 0; its top face is the plane world y = -10.
+const pickMod = (P: 'XZ' | 'YZ', kind: 'fillet' | 'chamfer' | 'shell', depth: number, pts: number[][]) => V(buildBodies(R, [sidePlate(P), modOf(kind, depth, { edges: 'picked', ...(kind === 'shell' ? { fpick: pts } : { epick: pts }) })]));
+near(pickMod('XZ', 'fillet', 3, [[0, -5, 0]]), 12000 - cornerA(3) * 10, 0.01, 'a picked upright edge on an XZ plate fillets exactly one corner');
+near(pickMod('XZ', 'fillet', 3, [[0, -5, 0], [0, -5, 30]]), 12000 - 2 * cornerA(3) * 10, 0.01, 'two picked upright edges on an XZ plate fillet two corners');
+near(pickMod('YZ', 'chamfer', 2, [[5, 0, 0]]), 12000 - 2 * 2 / 2 * 10, 0.01, 'a picked upright edge on a YZ plate chamfers exactly one corner');
+near(pickMod('XZ', 'shell', 2, [[20, -10, 15]]), 12000 - 36 * 26 * 8, 0.01, 'the picked top face of an XZ plate opens the shell');
+near(pickMod('YZ', 'shell', 2, [[10, 20, 15]]), 12000 - 36 * 26 * 8, 0.01, 'the picked top face of a YZ plate opens the shell');
+{ let hit = false; try { pickMod('XZ', 'fillet', 3, [[0, 5, 0]]); } catch (e) { hit = /landed on an edge/.test((e as Error).message); } if (!hit) { console.error('FAIL a point on the other side of an XZ plate must not pick an edge'); process.exit(1); } console.log('ok a point that sits on no edge of an XZ plate is refused'); }
