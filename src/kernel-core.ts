@@ -147,13 +147,20 @@ const span = (depth: number, dir: Dir | undefined, d2 = 0): [number, number] => 
 const bb = (s: Replicad.Shape3D) => s.boundingBox.bounds as [number[], number[]];
 const touches = (a: Replicad.Shape3D, b: Replicad.Shape3D, t = 1e-6) => { const A = bb(a), B = bb(b); return [0, 1, 2].every((k) => A[0][k] <= B[1][k] + t && B[0][k] <= A[1][k] + t); };
 const vol = (R: R, s: Replicad.Shape3D) => R.measureVolume(s);
+/** Move a solid or a picked point into the part's own sketch frame (XZ / YZ parts), and back. The modifiers work along
+ * world Z, so a part standing on XZ would have its "vertical" edges and "top" face picked on the wrong axis. */
+const intoFrame = (s: Replicad.Shape3D, P: Plane): Replicad.Shape3D => (P === 'XZ' ? (s as any).rotate(-90, [0, 0, 0], [1, 0, 0]) : P === 'YZ' ? (s as any).rotate(-120, [0, 0, 0], [1, 1, 1]) : s);
+const outOfFrame = (s: Replicad.Shape3D, P: Plane): Replicad.Shape3D => (P === 'XZ' ? (s as any).rotate(90, [0, 0, 0], [1, 0, 0]) : P === 'YZ' ? (s as any).rotate(120, [0, 0, 0], [1, 1, 1]) : s);
+const ptIntoFrame = (p: number[], P: Plane): number[] => (P === 'XZ' ? [p[0], p[2], -p[1]] : P === 'YZ' ? [p[1], p[2], p[0]] : p);
 
 /** Apply features in order. Returns the resulting solid bodies. */
 export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Replicad.Shape3D[] {
   measure = (s) => R.measureVolume(s); planeAt = (z) => (R as any).makePlane('XY', z); mkPlane = (n, o) => (R as any).makePlane(n, o); isValidSolid = (s) => { const a = new ((R as any).getOC().BRepCheck_Analyzer)((s as any).wrapped, true, false); return a.IsValid_2 ? a.IsValid_2() : a.IsValid(); };
   let bodies: Replicad.Shape3D[] = [...(seed ?? [])];
+  let basePlane: Plane = 'XY'; let baseSeen = false; // the sketch plane of the part's first feature
   feats.forEach((f, i) => {
     if (f.sup) return; // suppressed: not built, the bodies from the features before it stand
+    if (!baseSeen && f.plane && (f.kind === 'extrude' || f.kind === 'revolve' || f.kind === 'sweep' || f.kind === 'loft' || f.kind === 'coil')) { basePlane = f.plane; baseSeen = true; }
     if (f.kind === 'hole') {
       if (!bodies.length) throw new Error(`Feature ${i + 1}: Hole needs an existing solid.`);
       const c = f.sketch[0]; if (!c || c.t !== 'circle' || !(c.r > 0)) throw new Error('Hole: diameter must be greater than 0.');
@@ -367,7 +374,11 @@ export function buildBodies(R: R, feats: Spec[], seed?: Replicad.Shape3D[]): Rep
       const nm = f.kind === 'fillet' ? 'Fillet' : f.kind === 'chamfer' ? 'Chamfer' : f.kind === 'shell' ? 'Shell' : 'Draft';
       if (!bodies.length) throw new Error(`Feature ${i + 1}: ${nm} needs an existing solid.`);
       if (f.kind !== 'draft' && !(f.depth > 0)) throw new Error(`${nm}: the size must be greater than 0.`);
-      bodies = bodies.map((b) => modify(b, f, nm));
+      const MP = f.plane ?? basePlane;
+      if (MP === 'XY') { bodies = bodies.map((b) => modify(b, f, nm)); return; }
+      // A part sketched on XZ or YZ is filleted/chamfered/shelled/drafted in its own frame, then turned back.
+      const fIn: Spec = { ...f, epick: (f.epick ?? []).map((q) => ptIntoFrame(q, MP)), fpick: (f.fpick ?? []).map((q) => ptIntoFrame(q, MP)) };
+      bodies = bodies.map((b) => outOfFrame(modify(intoFrame(b, MP), fIn, nm), MP));
       return;
     }
     if (f.kind === 'coil') { if ((f.op ?? 'new') !== 'new') throw new Error('Coil together with Join/Cut/Intersect is not supported yet.'); bodies.push(toPlane(orientSolid(offZ(coilSolid(R, f.sketch, f.pitch ?? 0, f.depth), f.off), f.orient), f.plane)); return; }
