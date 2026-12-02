@@ -319,6 +319,8 @@ sk.addEventListener('pointerdown', (e) => {
     if (!cirPick || !sketch.includes(cirPick)) { cirPick = hit; msg(hit.t === 'arc' ? 'Now click the line. The line and the arc end points stay; the arc bulge changes.' : 'Now click the arc. The line and the arc end points stay; the arc bulge changes.'); return; }
     if (cirPick.t === hit.t) { msg('Pick one arc and one line.'); return; }
     const a2 = (cirPick.t === 'arc' ? cirPick : hit) as Entity, l2 = (cirPick.t === 'line' ? cirPick : hit) as Entity; cirPick = null;
+    const ae = a2 as Extract<Entity, { t: 'arc' }>, le = l2 as Extract<Entity, { t: 'line' }>;
+    if (![ae.a, ae.b].some((u) => [le.a, le.b].some((v) => Math.hypot(u.x - v.x, u.y - v.y) < 0.01))) { msg('Tangent (arc): an arc end point must meet a line end point first. Join them with Coincident, then apply Tangent.'); return; }
     const c: Con = { k: 'tanla', l: a2 as unknown as L, m: l2 as unknown as L }; cons.push(c); msg('Solving...');
     solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { msg('Tangent applied: the line and the arc end points stayed; the arc bulge was adjusted.'); props(); draw(); }).catch((er) => { cons = cons.filter((x) => x !== c); msg((er as Error).message); draw(); });
     return;
