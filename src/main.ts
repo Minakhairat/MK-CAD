@@ -6,6 +6,7 @@ import { cleanFeature } from './feature-clean';
 import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
 import { installTreeNames } from './tree-names';
+import { toolMessage, modCancelText, dialogOpenText } from './status-msg';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -1601,6 +1602,7 @@ function openHole() {
   holeRows();
   fillHolePts();
   $('mdlgmsg').textContent = 'Drilled from the top of the solid, along -Z. Position is on the sketch plane (mm), or click a face in the 3D view to put the centre there.'; $('mdlg').classList.add('show');
+  msg(dialogOpenText('Hole'));
   edgePickOn = true; edgePick = []; facePts = []; pickCount(0);
 }
 $('hol').onclick = openHole;
@@ -1621,7 +1623,7 @@ function openMod(k: 'fillet' | 'chamfer' | 'shell' | 'draft' | 'split' | 'combin
   ($('msize') as HTMLInputElement).min = k === 'draft' ? '-50' : k === 'split' || k === 'mirror' || k === 'thicken' ? '-10000' : '0.01';
   if (($('msize') as HTMLInputElement).value === '0' && k !== 'split' && k !== 'mirror') ($('msize') as HTMLInputElement).value = k === 'draft' ? '5' : '2';
   if (k === 'split' || k === 'mirror') ($('msize') as HTMLInputElement).value = '0';
-  modKind = k; $('mdlgt').textContent = k[0].toUpperCase() + k.slice(1);
+  modKind = k; $('mdlgt').textContent = k[0].toUpperCase() + k.slice(1); msg(dialogOpenText($('mdlgt').textContent || k));
   edgePick = []; facePts = []; edgePickOn = k === 'fillet' || k === 'chamfer' || k === 'shell' || k === 'draft'; pickCount(0);
   document.querySelectorAll<HTMLElement>('#mdlg .pickonly').forEach((e) => (e.style.display = edgePickOn ? '' : 'none'));
   $('mlabel').textContent = k === 'thread' ? 'Length (mm)' : k === 'combine' ? 'Body numbers' : k === 'pattern' ? 'Pattern' : k === 'fillet' ? 'Radius (mm)' : k === 'chamfer' ? 'Distance (mm)' : k === 'draft' ? 'Angle (°, positive leans the walls inward toward the top)' : k === 'split' || k === 'mirror' ? 'Offset of the plane (mm, along the normal)' : k === 'thicken' ? 'Distance (mm, positive grows and rounds the corners, negative shrinks)' : k === 'rib' ? 'Height (mm, up from the sketch plane)' : 'Wall thickness (mm)';
@@ -1638,7 +1640,7 @@ $('hsize').onchange = () => {
   ($('hd') as HTMLInputElement).value = String(t.d); ($('hpitch') as HTMLInputElement).value = String(t.p);
   $('mdlgmsg').textContent = `${t.n}: nominal diameter ${t.d} mm with a ${t.p} mm pitch. This models the thread at the nominal diameter; the tap drill size is not modelled.`;
 }; $('ptyp').onchange = () => patternRows();
-$('mcancel').onclick = () => { $('mdlg').classList.remove('show'); modKind = null; modEdit = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); };
+$('mcancel').onclick = () => { const ck = modKind, ce = modEdit; $('mdlg').classList.remove('show'); modKind = null; modEdit = null; edgePickOn = false; edgePick = []; facePts = []; hlHide(); msg(modCancelText(ck, ce, ce !== null && features[ce] ? featName(features[ce]) : '')); };
 { const pc = document.getElementById('pickclear'); if (pc) pc.onclick = () => { edgePick = []; facePts = []; pickCount(0); msg('Picked edges cleared. Click edges in the 3D view to pick them again.'); }; }
 function editMod(i: number) {
   const f = features[i];
@@ -1825,7 +1827,7 @@ $('addnum').onclick = () => {
   else { msg('Pick Rectangle (W, H) or Circle (R) and enter positive values in mm'); return; }
   draw(); props();
 };
-document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; dimTarget = null; $('dimbox').style.display = 'none'; refreshButtons(); draw(); }));
+document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; dimTarget = null; $('dimbox').style.display = 'none'; refreshButtons(); draw(); msg(toolMessage((b.textContent || '').replace(/^[^A-Za-z]+/, ''), b.getAttribute('title'))); }));
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view!)));
 $('bt').onclick = () => $('browser').classList.toggle('open');
 
