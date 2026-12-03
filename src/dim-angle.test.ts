@@ -1,5 +1,5 @@
 // The angle between two lines: the number, the vertex, the label point and the solver value.
-import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, Seg } from './dim-angle';
+import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, angleArcPoints, Seg } from './dim-angle';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const near = (a: number, b: number, m: string, tol = 1e-4) => ok(Math.abs(a - b) <= tol, m, `got=${a} want=${b}`);
@@ -49,6 +49,22 @@ near(angleRad(90), Math.PI / 2, '90 degrees is half pi');
 ok(angleText(90) === '90\u00B0', 'the label reads 90 degrees, like the length labels drop trailing zeros', angleText(90));
 ok(angleText(60, true) === '(60\u00B0)', 'a reference angle reads in parentheses', angleText(60, true));
 ok(angleText(120.00049) === '120\u00B0', 'trailing zeros are dropped', angleText(120.00049));
+
+// The arc drawn with the angle label: it runs from one line to the other at the radius asked for.
+{ const pts = angleArcPoints(h, v, 10);
+  ok(pts.length === 13, 'twelve steps give thirteen points to stroke', String(pts.length));
+  ok(pts.every((q) => Math.abs(Math.hypot(q.x, q.y) - 10) < 1e-6), 'every point of the arc sits 10 units from the vertex');
+  near(pts[0].y, 0, 'the arc starts on the first line');
+  near(pts[12].x, 0, 'the arc ends on the second line'); }
+{ const pts = angleArcPoints(h, v, 25);
+  ok(pts.every((q) => Math.abs(Math.hypot(q.x, q.y) - 25) < 1e-6), 'a bigger radius draws a bigger arc at 25 units'); }
+{ const pts = angleArcPoints(h, obt, 10);
+  const a0 = Math.atan2(pts[0].y, pts[0].x), a1 = Math.atan2(pts[12].y, pts[12].x);
+  let sweep = ((a1 - a0) * 180) / Math.PI;
+  while (sweep <= -180) sweep += 360; while (sweep > 180) sweep -= 360;
+  near(Math.abs(sweep), 120, 'the arc sweeps the whole 120 degree corner'); }
+{ const pts = angleArcPoints(par, v, 10);
+  ok(pts.every((q) => isFinite(q.x) && isFinite(q.y)), 'parallel lines draw a finite arc instead of NaN'); }
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} dim-angle test(s) FAILED`); process.exit(1); }
