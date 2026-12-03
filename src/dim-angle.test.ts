@@ -1,5 +1,5 @@
 // The angle between two lines: the number, the vertex, the label point and the solver value.
-import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, angleArcPoints, Seg } from './dim-angle';
+import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, angleArcPoints, solverAngleDeg, Seg } from './dim-angle';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const near = (a: number, b: number, m: string, tol = 1e-4) => ok(Math.abs(a - b) <= tol, m, `got=${a} want=${b}`);
@@ -65,6 +65,18 @@ ok(angleText(120.00049) === '120\u00B0', 'trailing zeros are dropped', angleText
   near(Math.abs(sweep), 120, 'the arc sweeps the whole 120 degree corner'); }
 { const pts = angleArcPoints(par, v, 10);
   ok(pts.every((q) => isFinite(q.x) && isFinite(q.y)), 'parallel lines draw a finite arc instead of NaN'); }
+
+// The solver measures between the lines' directions, the drawing shows the corner angle: convert when they differ.
+{ const l1: Seg = { a: P(0, 0), b: P(15, 0) }, l2: Seg = { a: P(15, 0), b: P(30, 10) };
+  near(angleAtDeg(l1, l2), 146.31, 'the corner angle of this pair is the obtuse one', 0.01);
+  near(solverAngleDeg(l1, l2, 146.31), 33.69, 'the corner sits at the b end of one line and the a end of the other, so the solver gets the supplement', 0.01);
+  near(solverAngleDeg(l1, l2, 60), 120, 'any wanted corner angle is converted the same way'); }
+{ const l1: Seg = { a: P(0, 0), b: P(15, 0) }, l2: Seg = { a: P(0, 0), b: P(10, 10) };
+  near(solverAngleDeg(l1, l2, 45), 45, 'a corner at the a end of both lines needs no conversion'); }
+{ const l1: Seg = { a: P(0, 0), b: P(15, 0) }, l2: Seg = { a: P(30, 0), b: P(15, 0) };
+  near(solverAngleDeg(l1, l2, 30), 30, 'a corner at the b end of both lines needs no conversion'); }
+{ const l1: Seg = { a: P(0, 0), b: P(15, 0) }, l2: Seg = { a: P(0, 10), b: P(15, 10) };
+  near(solverAngleDeg(l1, l2, 20), 20, 'parallel lines have no corner, so the value is handed over as it is'); }
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} dim-angle test(s) FAILED`); process.exit(1); }
