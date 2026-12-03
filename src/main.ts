@@ -15,7 +15,7 @@ import { packSrc, unpackSrc } from './snap-src';
 import { ppDist, ppAnchor, ppText, endPoint, pickEnd, type Seg } from './dim-pts';
 import { isRefDim, drivingDims, heldByDrivingDim } from './dim-ref';
 import { dimValue, dimName, primaryDims, dimAnchor, dimText, DimW } from './dim-label';
-import { angleAnchor, angleArcPoints, angleAtDeg, angleText } from './dim-angle';
+import { angleAnchor, angleArcPoints, angleAtDeg, angleText, angDimFor } from './dim-angle';
 import { boxTop } from './dim-box';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
@@ -760,7 +760,7 @@ const commitDim = async () => {
   if (t.e2) { // an angle between two lines: the solver holds it, so the sketch follows the number
     const l1 = t.e as unknown as L, l2 = t.e2 as unknown as L;
     if ($<HTMLInputElement>('dimref').checked) {
-      const exa = dims.find((d) => d.e === t.e && d.e2 === t.e2);
+      const exa = angDimFor(dims, t.e, t.e2);
       if (exa) exa.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'ang', pos: t.pos, ref: true });
       closeDimBox(); ck(); props(); draw();
       msg(`Reference angle ${angleText(angleAtDeg(l1, l2), true)}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return;
@@ -772,7 +772,7 @@ const commitDim = async () => {
     cons.push({ k: 'ang' as never, l: l1, m: l2, v: av });
     try { await solveAll(sketch.filter((en) => en.t === 'line') as L[], cons); }
     catch (erA) { restoreSrc(JSON.parse(snapA)); hist.length = Math.min(hist.length, hlA); dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg('Angle refused: ' + (erA as Error).message + ' Nothing changed.'); return; }
-    const exa = dims.find((d) => d.e === t.e && d.e2 === t.e2);
+    const exa = angDimFor(dims, t.e, t.e2);
     if (!exa) dims.push({ e: t.e, e2: t.e2, w: 'ang', pos: t.pos, v: av }); else { exa.v = av; delete exa.ref; }
     closeDimBox(); ck(); props(); draw();
     msg(`Angle set: ${angleText(angleAtDeg(l1, l2))} between the two lines.`); return;
