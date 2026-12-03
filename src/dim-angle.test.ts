@@ -1,5 +1,5 @@
 // The angle between two lines: the number, the vertex, the label point and the solver value.
-import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, angleArcPoints, solverAngleDeg, Seg } from './dim-angle';
+import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, angleArcPoints, solverAngleDeg, angDimFor, Seg } from './dim-angle';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const near = (a: number, b: number, m: string, tol = 1e-4) => ok(Math.abs(a - b) <= tol, m, `got=${a} want=${b}`);
@@ -77,6 +77,15 @@ ok(angleText(120.00049) === '120\u00B0', 'trailing zeros are dropped', angleText
   near(solverAngleDeg(l1, l2, 30), 30, 'a corner at the b end of both lines needs no conversion'); }
 { const l1: Seg = { a: P(0, 0), b: P(15, 0) }, l2: Seg = { a: P(0, 10), b: P(15, 10) };
   near(solverAngleDeg(l1, l2, 20), 20, 'parallel lines have no corner, so the value is handed over as it is'); }
+
+// Dimensioning the same corner twice must update the one dimension, whichever line was clicked first.
+{ const a = { n: 'a' }, b = { n: 'b' }, c = { n: 'c' };
+  const dims = [{ e: a, e2: b, w: 'ang', v: 60 }, { e: a, w: 'len', v: 10 }, { e: c, e2: b, w: 'ang', v: 30 }];
+  ok(angDimFor(dims, a, b) === dims[0], 'the dimension on this pair is found in the order it was made');
+  ok(angDimFor(dims, b, a) === dims[0], 'the same dimension is found when the lines are clicked the other way round');
+  ok(angDimFor(dims, b, c) === dims[2], 'a different pair finds its own dimension');
+  ok(angDimFor(dims, a, c) === undefined, 'a pair with no angle dimension finds nothing');
+  ok(dims.filter((d) => d.w === 'ang' && (angDimFor(dims, a, b) === d)).length === 1, 'only one dimension is ever returned for a pair'); }
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} dim-angle test(s) FAILED`); process.exit(1); }
