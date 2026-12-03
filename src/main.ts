@@ -1697,7 +1697,7 @@ $('mok').onclick = async () => {
     if (!isFinite(rh) || !(rh > 0)) { msg('Rib: the height must be greater than 0.'); return; }
     if (!isFinite(rw) || !(rw > 0)) { msg('Rib: the wall width must be greater than 0.'); return; }
     const srcSketch = modEdit !== null ? features[modEdit].sketch : (pending ?? []);
-    const rf: Feature = { kind: 'rib', depth: rh, sketch: srcSketch, geo: new THREE.BufferGeometry(), rw };
+    const rf: Feature = { kind: 'rib', depth: rh, sketch: srcSketch, geo: new THREE.BufferGeometry(), rw, ...(curPlane !== 'XY' ? { plane: curPlane } : {}), ...(curOrient.r || curOrient.f ? { orient: { ...curOrient } } : {}), ...(curOff ? { off: curOff } : {}) };
     const rl2 = modEdit !== null ? features.map((x, k) => (k === modEdit ? rf : x)) : [...features, rf]; const rsel = modEdit ?? rl2.length - 1;
     if (!(await applyFeatures(rl2))) return;
     sel = rsel; modEdit = null; $('mdlg').classList.remove('show'); modKind = null; pending = null; pendingSrc = null; rebuild(); tree(); refreshButtons();
