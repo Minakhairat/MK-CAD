@@ -6,7 +6,7 @@ import { cleanFeature } from './feature-clean';
 import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
 import { installTreeNames } from './tree-names';
-import { toolMessage, modCancelText, dialogOpenText } from './status-msg';
+import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -1827,7 +1827,7 @@ $('addnum').onclick = () => {
   else { msg('Pick Rectangle (W, H) or Circle (R) and enter positive values in mm'); return; }
   draw(); props();
 };
-document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; dimTarget = null; $('dimbox').style.display = 'none'; refreshButtons(); draw(); msg(toolMessage((b.textContent || '').replace(/^[^A-Za-z]+/, ''), b.getAttribute('title'))); }));
+document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; dimTarget = null; $('dimbox').style.display = 'none'; refreshButtons(); draw(); msg(toolMessage(labelOf(Array.from(b.childNodes).map((n) => ({ tag: (n as Element).tagName || '', nodeType: n.nodeType, text: n.textContent }))), b.getAttribute('title'))); }));
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view!)));
 $('bt').onclick = () => $('browser').classList.toggle('open');
 
