@@ -1,5 +1,5 @@
 // A command click says what it did: the tool that was picked, or the dialog that was cancelled.
-import { toolMessage, modCancelText, dialogOpenText } from './status-msg';
+import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const eq = (a: unknown, b: unknown, m: string) => ok(a === b, m, `got=${JSON.stringify(a)} want=${JSON.stringify(b)}`);
@@ -25,6 +25,13 @@ eq(dialogOpenText('Fillet'), 'Fillet dialog open. Set the values and press OK, o
 eq(dialogOpenText(' Hole '), 'Hole dialog open. Set the values and press OK, or Cancel to leave the model as it is.', 'the dialog title is used as it is shown');
 eq(dialogOpenText(''), 'Feature dialog open. Set the values and press OK, or Cancel to leave the model as it is.', 'a dialog with no title still speaks');
 ok(dialogOpenText('Rib') !== dialogOpenText('Fillet'), 'two dialogs in a row give two different messages');
+
+const dimBtn = [{ tag: 'svg', nodeType: 1, text: '4.0' }, { tag: '', nodeType: 3, text: 'Dimension' }];
+eq(labelOf(dimBtn), 'Dimension', 'the glyph text inside the icon never reaches the tool name');
+eq(labelOf([{ tag: 'svg', nodeType: 1, text: 'R' }, { tag: 'SPAN', nodeType: 1, text: 'Radius' }]), 'Radius', 'a label in a span is still the name');
+eq(labelOf([{ tag: '', nodeType: 3, text: ' Line ' }, { tag: '', nodeType: 3, text: 'chain' }]), 'Line chain', 'the button\'s own text nodes are joined and trimmed');
+eq(labelOf([{ tag: 'svg', nodeType: 1, text: '4.0' }]), '', 'a button with only an icon has no name');
+eq(toolMessage(labelOf(dimBtn), 'Dimension: click a line, circle, arc or rectangle edge, then type the value'), 'Dimension: click a line, circle, arc or rectangle edge, then type the value.', 'the dimension message names the tool, not the glyph');
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} status-msg test(s) FAILED`); process.exit(1); }
