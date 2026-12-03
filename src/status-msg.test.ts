@@ -1,5 +1,5 @@
 // A command click says what it did: the tool that was picked, or the dialog that was cancelled.
-import { toolMessage, modCancelText, dialogOpenText, labelOf, saveOk, saveSketchNotPacked, saveText, keptSketchNote, pendingSketchLabel, newDocText } from './status-msg';
+import { toolMessage, modCancelText, dialogOpenText, labelOf, saveOk, saveSketchNotPacked, saveText, keptSketchNote, pendingSketchLabel, newDocText, dimDeleteAsk, dimDeleteNone, dimDeleteDone } from './status-msg';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const eq = (a: unknown, b: unknown, m: string) => ok(a === b, m, `got=${JSON.stringify(a)} want=${JSON.stringify(b)}`);
@@ -52,6 +52,13 @@ eq(pendingSketchLabel(true), 'Unfinished sketch (kept from last time)', 'the tre
 eq(pendingSketchLabel(false), 'Sketch (not used yet)', 'a sketch drawn in this session keeps the plain label');
 ok(!/not used yet/.test(pendingSketchLabel(true)), 'a kept sketch is never labelled as if it were brand new');
 ok(/New part/.test(newDocText()) && /Open a saved file/.test(newDocText()), 'New Part says the old model is gone and how to get it back');
+
+// Deleting one dimension speaks for itself.
+ok(/Double-click/.test(dimDeleteAsk()) && /Delete/.test(dimDeleteAsk()), 'the delete button says what to do first when nothing is open');
+ok(/no dimension here/.test(dimDeleteNone()), 'deleting with nothing to delete says so plainly');
+ok(/deleted/.test(dimDeleteDone('Angle')) && /Undo/.test(dimDeleteDone('Angle')), 'a deleted dimension says it went and that undo brings it back');
+ok(dimDeleteDone('Angle').startsWith('Angle '), 'the message names the kind that was deleted');
+ok(dimDeleteDone('Length') !== dimDeleteDone('Angle'), 'two kinds give two different messages');
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} status-msg test(s) FAILED`); process.exit(1); }
