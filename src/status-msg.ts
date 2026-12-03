@@ -1,0 +1,28 @@
+/**
+ * What the status bar says when a command is chosen.
+ * A click that leaves the previous message on screen reads as if the click did nothing, so every
+ * command speaks for itself: the tool that was picked, or the dialog that was cancelled.
+ */
+
+/** The message a sketch tool leaves: its own name, and its tooltip when the button has one. */
+export function toolMessage(label: string, title: string | null | undefined): string {
+  const name = (label ?? '').replace(/\s+/g, ' ').trim();
+  const t = (title ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return name ? `${name} tool selected.` : 'Tool selected.';
+  // Most tooltips open with the tool's own name; then the tooltip already reads as the whole message.
+  if (name && t.toLowerCase().startsWith(name.toLowerCase())) return /[.!?]$/.test(t) ? t : `${t}.`;
+  return `${name ? name + ' tool selected. ' : ''}${/[.!?]$/.test(t) ? t : t + '.'}`;
+}
+
+/** The feature dialog's Cancel. It never changes the model, and the message says so. */
+export function modCancelText(kind: string | null, editing: number | null, name: string): string {
+  const k = kind ? kind[0].toUpperCase() + kind.slice(1) : 'Feature';
+  if (editing !== null) return `${k} edit cancelled. ${name}${editing + 1} is unchanged: nothing in the model was touched.`;
+  return `${k} cancelled. Nothing was added. The model is unchanged.`;
+}
+
+/** The message a feature dialog leaves when it opens: the model is untouched until OK. */
+export function dialogOpenText(title: string): string {
+  const t = (title ?? '').replace(/\s+/g, ' ').trim() || 'Feature';
+  return `${t} dialog open. Set the values and press OK, or Cancel to leave the model as it is.`;
+}
