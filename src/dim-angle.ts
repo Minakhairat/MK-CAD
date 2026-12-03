@@ -94,3 +94,9 @@ export function angleArcPoints(l1: Seg, l2: Seg, r: number, steps = 12): P[] {
   for (let i = 0; i <= steps; i++) { const a = a0 + (d * i) / steps; out.push({ x: m.x + Math.cos(a) * r, y: m.y + Math.sin(a) * r }); }
   return out;
 }
+
+/** The angle dimension already on this pair of lines, whichever line was clicked first. Without this, dimensioning
+ *  the same corner twice in the other order adds a second dimension and the older one keeps a stale number. */
+export type AngDimLike = { e: unknown; e2?: unknown; w: string };
+export const angDimFor = <T extends AngDimLike>(dims: T[], e1: unknown, e2: unknown): T | undefined =>
+  dims.find((d) => d.w === 'ang' && ((d.e === e1 && d.e2 === e2) || (d.e === e2 && d.e2 === e1)));
