@@ -1,6 +1,6 @@
 // 2D geometric constraints on sketch lines, solved with planegcs (FreeCAD's solver). The wrapper is injected so Node tests and the browser share this code.
 import type { P } from './geometry';
-import { angleAtDeg } from './dim-angle';
+import { angleAtDeg, solverAngleDeg } from './dim-angle';
 export type L = { a: P; b: P };
 export type Con = { k: 'h' | 'v' | 'par' | 'perp' | 'eq' | 'len' | 'fix' | 'coin' | 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad' | 'tanla' | 'aconc' | 'aeqr' | 'aend' | 'col' | 'sym' | 'ang' | 'pdist'; l: L; m?: L; n?: L; v?: number; ea?: number; eb?: number };
 export const LINE_KINDS: string[] = ['h', 'v', 'par', 'perp', 'eq', 'len', 'fix', 'coin', 'col', 'sym', 'ang', 'pdist'];
@@ -24,7 +24,7 @@ export function solveLines(w: W, lines: L[], cons: Con[], tol = 1e-6): number {
     if (c.k === 'col') { prims.push({ id: `${id}a`, type: 'point_on_line_pl', p_id: `p${ends[j][0]}`, l_id: `l${i}` }, { id: `${id}b`, type: 'point_on_line_pl', p_id: `p${ends[j][1]}`, l_id: `l${i}` }); return; }
     if (c.k === 'len') prims.push({ id, type: 'p2p_distance', p1_id: `p${ends[i][0]}`, p2_id: `p${ends[i][1]}`, distance: c.v });
     else if (c.k === 'pdist') prims.push({ id, type: 'p2p_distance', p1_id: `p${ends[i][c.ea ?? 0]}`, p2_id: `p${ends[j][c.eb ?? 0]}`, distance: c.v }); // a distance between a chosen end of one line and a chosen end of another
-    else if (c.k === 'ang') prims.push({ id, type: 'l2l_angle_ll', l1_id: `l${i}`, l2_id: `l${j}`, angle: ((c.v ?? 0) * Math.PI) / 180 }); // v is degrees, planegcs wants radians
+    else if (c.k === 'ang') prims.push({ id, type: 'l2l_angle_ll', l1_id: `l${i}`, l2_id: `l${j}`, angle: (solverAngleDeg(lines[i], lines[j], c.v ?? 0) * Math.PI) / 180 }); // v is the corner angle in degrees; the solver measures between the lines' directions
     else if (c.k === 'h') prims.push({ id, type: 'horizontal_l', l_id: `l${i}` });
     else if (c.k === 'v') prims.push({ id, type: 'vertical_l', l_id: `l${i}` });
     else prims.push({ id, type: c.k === 'par' ? 'parallel' : c.k === 'perp' ? 'perpendicular_ll' : 'equal_length', l1_id: `l${i}`, l2_id: `l${j}` });
