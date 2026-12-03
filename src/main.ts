@@ -11,6 +11,8 @@ import { filletJoins, changedArcRadii } from './fillet-join';
 import { dimMovingEnd } from './dim-end';
 import { applyDim } from './dim-apply';
 import { conLabel } from './con-label';
+import { packSrc, unpackSrc } from './snap-src';
+import { ppDist, ppAnchor, ppText, endPoint, type Seg } from './dim-pts';
 import { isRefDim, drivingDims, heldByDrivingDim } from './dim-ref';
 import { dimValue, dimName, primaryDims, dimAnchor, dimText, DimW } from './dim-label';
 import { angleAnchor, angleArcPoints, angleAtDeg, angleText } from './dim-angle';
@@ -52,10 +54,11 @@ let conEnd: { l: Extract<Entity, { t: 'line' | 'arc' }>; e: number } | null = nu
 const MATS: [string, number, string][] = [['Generic (placeholder, not a real material)', 1.0, 'placeholder'], ['Aluminum 6061 (typical)', 2.70, 'MatWeb, AA typical value'], ['Steel AISI 1018', 7.87, 'MatWeb AISI 1018'], ['Stainless steel 304', 8.00, 'MatWeb UNS S30400'], ['Gray cast iron (typical)', 7.15, 'MatWeb, typical for gray cast iron; varies by class'], ['Copper (pure)', 8.96, 'Royal Society of Chemistry, element data'], ['Brass C26000', 8.53, 'MatWeb, cartridge brass UNS C26000'], ['Titanium Ti-6Al-4V', 4.43, 'ASM data sheet via MatWeb, annealed'], ['Gold (pure)', 19.32, 'NIST Star composition data'], ['Nylon 6 (average of grades)', 1.13, 'LookPolymers average of 526 grades; fillers change it']]; // g/cm3. Reference values for one specific alloy/grade each; real parts vary with alloy, temper, moisture and supplier. Check your own material data.
 const matName = () => MATS[matIdx][0];
 let filPt: P | null = null; let filR = 2; let chmPt: P | null = null; let chmStage = 0; let chmV1 = 0;
-type Dim = { e: Entity; w: DimW; pos: P; x?: string; v?: number; ref?: true; e2?: Entity };
+type Dim = { e: Entity; w: DimW; pos: P; x?: string; v?: number; ref?: true; e2?: Entity; ea?: number; eb?: number };
 let dims: Dim[] = []; let params: Param[] = []; let gparams: Param[] = []; // model parameters: copied into each NEW sketch (not live-linked)
-let dimTarget: { e: Entity; w: Dim['w']; pos: P; e2?: Entity } | null = null;
+let dimTarget: { e: Entity; w: DimW; pos: P; e2?: Entity; ea?: number; eb?: number } | null = null;
 let dimPair: Entity | null = null; // the first line of an angle dimension, waiting for the second
+let dimPt: { l: Extract<Entity, { t: 'line' }>; e: number } | null = null; // the first point of a point to point distance
 let segPts: P[] = []; // line chain start / arc clicks in progress
 let hover: P | null = null;
 let hoverSnap: P | null = null;
@@ -206,13 +209,15 @@ const dimApply = (e: Entity, w: Dim['w'], v: number) => applyDim(e, w as DimW, v
 const fitDimBox = (b: HTMLElement) => requestAnimationFrame(() => { const par = b.offsetParent as HTMLElement | null; b.style.top = boxTop(parseFloat(b.style.top) || 0, b.getBoundingClientRect().height, par ? par.clientHeight : innerHeight) + 'px'; });
 let dimChain: Array<{ e: Entity; w: Dim['w'] }> = [];
 /** Open the value box on one dimension. seed keeps what the user has already typed. */
+const closeDimBox = () => { closeDimBox(); };
+const ppPick = (p: P): { l: Extract<Entity, { t: 'line' }>; e: number } | null => { const lim = (7 * devicePixelRatio) / cam.s; let best: { l: Extract<Entity, { t: 'line' }>; e: number } | null = null, bd = lim; for (const en of sketch) { if (en.t !== 'line') continue; for (const e2 of [0, 1]) { const q = endPoint(en, e2); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { l: en, e: e2 }; } } } return best; };
 function dimBoxAt(cx: number, cy: number) { const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(cx - gr.left + 10, gr.width - 285) + 'px'; box.style.top = cy - gr.top + 10 + 'px'; }
-function openDimBox(e: Entity, w: Dim['w'], pos: P, seed?: string, e2?: Entity) {
-  dimTarget = { e, w, pos, ...(e2 ? { e2 } : {}) }; const ex = dims.find((d) => d.e === e && d.w === w && d.e2 === e2); $<HTMLInputElement>('dimref').checked = !!ex && isRefDim(ex); const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
+function openDimBox(e: Entity, w: Dim['w'], pos: P, seed?: string, e2?: Entity, ea?: number, eb?: number) {
+  dimTarget = { e, w, pos, ...(e2 ? { e2 } : {}), ...(ea !== undefined ? { ea } : {}), ...(eb !== undefined ? { eb } : {}) }; const ex = dims.find((d) => d.e === e && d.w === w && d.e2 === e2 && d.ea === ea && d.eb === eb); $<HTMLInputElement>('dimref').checked = !!ex && isRefDim(ex); const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
   box.style.display = 'flex'; fitDimBox(box);
   box.style.left = Math.max(4, Math.min(s.x / devicePixelRatio + 10, gr.width - 180)) + 'px';
   box.style.top = Math.max(4, Math.min(s.y / devicePixelRatio - 26, gr.height - 44)) + 'px';
-  const inp = $<HTMLInputElement>('dimin'); inp.value = seed ?? String(+dimValue(e, w, e2).toFixed(3));
+  const inp = $<HTMLInputElement>('dimin'); inp.value = seed ?? String(+(w === 'pp' && e2 ? ppDist(endPoint(e as unknown as Seg, ea ?? 0), endPoint(e2 as unknown as Seg, eb ?? 0)) : dimValue(e, w, e2)).toFixed(3));
   setTimeout(() => { inp.focus(); if (seed === undefined) inp.select(); else inp.setSelectionRange(seed.length, seed.length); }, 0);
 }
 /** After a shape is drawn, offer its dimension so the number can be typed straight away. */
@@ -262,7 +267,7 @@ function draw() {
   if (polyPts.length) { path(polyPts, false); ctx.stroke(); ctx.fillStyle = '#1f6fd1'; polyPts.forEach((p) => { const s = toScreen(p); ctx.fillRect(s.x - 3, s.y - 3, 6, 6); }); }
   dims = dims.filter((d) => sketch.includes(d.e) && (!d.e2 || sketch.includes(d.e2))); cons = cons.filter((c) => sketch.includes(c.l as Entity) && (!c.m || sketch.includes(c.m as Entity)) && (!c.n || sketch.includes(c.n as Entity)));
   for (const c of cons) { const mid = (l: L) => { const ci = l as unknown as { c?: P; r?: number }; const ang = 0.9 * cons.indexOf(c); const am = (l as unknown as { m?: P }).m; if (am) return toScreen(am); return ci.c ? toScreen({ x: ci.c.x + (ci.r ?? 0) * Math.cos(ang), y: ci.c.y + (ci.r ?? 0) * Math.sin(ang) }) : toScreen({ x: (l.a.x + l.b.x) / 2, y: (l.a.y + l.b.y) / 2 }); }; if (c.k === 'len') continue; if (PT_KINDS.includes(c.k as string)) { const s = toScreen((c.l as unknown as PointE).p); ctx.strokeStyle = '#b4531a'; ctx.lineWidth = 2 * dpr; ctx.beginPath(); ctx.arc(s.x, s.y, 7 * dpr, 0, 7); ctx.stroke(); continue; } if ((c.k as string) === 'aend') { const v = c.v ?? 0; const ar = c.l as unknown as { a: P; b: P }, ln = c.m as unknown as { a: P; b: P }; ctx.strokeStyle = '#b4531a'; ctx.lineWidth = 2 * dpr; for (const q of [(v >> 1 & 1) ? ar.b : ar.a, (v & 1) ? ln.b : ln.a]) { const s2 = toScreen(q); ctx.beginPath(); ctx.arc(s2.x, s2.y, 6 * dpr, 0, 7); ctx.stroke(); } continue; } if (c.k === 'coin') { const v = c.v ?? 0; const q = (l: L, e: number) => toScreen(e ? l.b : l.a); ctx.strokeStyle = '#b4531a'; ctx.lineWidth = 2 * dpr; for (const s of [q(c.l, v >> 1 & 1), q(c.m!, v & 1)]) { ctx.beginPath(); ctx.arc(s.x, s.y, 6 * dpr, 0, 7); ctx.stroke(); } continue; } const lab = conLabel(c.k as string); if (!lab) continue; ctx.font = `bold ${12 * dpr}px sans-serif`; ctx.fillStyle = '#b4531a'; for (const l of c.m ? [c.l, c.m] : [c.l]) { const s = mid(l); ctx.fillText(lab, s.x + 6 * dpr, s.y - 6 * dpr); } }
-  for (const d of dims) { if (d.w === 'ang' && d.e2 && d.e.t === 'line' && d.e2.t === 'line') { const pts = angleArcPoints(d.e, d.e2, 25); ctx.strokeStyle = '#34506f'; ctx.lineWidth = 1 * dpr; ctx.beginPath(); pts.forEach((q, i) => { const sp = toScreen(q); if (i) ctx.lineTo(sp.x, sp.y); else ctx.moveTo(sp.x, sp.y); }); ctx.stroke(); } const s = toScreen(d.pos); const t = dimText(d); ctx.font = `${12 * dpr}px sans-serif`; const w = ctx.measureText(t).width + 8 * dpr; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#34506f'; ctx.lineWidth = 1 * dpr; ctx.fillRect(s.x, s.y - 9 * dpr, w, 18 * dpr); ctx.strokeRect(s.x, s.y - 9 * dpr, w, 18 * dpr); ctx.fillStyle = '#123'; ctx.fillText(t, s.x + 4 * dpr, s.y + 4 * dpr); }
+  for (const d of dims) { if (d.w === 'pp' && d.e2 && d.e.t === 'line' && d.e2.t === 'line') { const s1 = toScreen(endPoint(d.e, d.ea ?? 0)), s2 = toScreen(endPoint(d.e2, d.eb ?? 0)); ctx.save(); ctx.setLineDash([4 * dpr, 3 * dpr]); ctx.strokeStyle = '#34506f'; ctx.lineWidth = 1 * dpr; ctx.beginPath(); ctx.moveTo(s1.x, s1.y); ctx.lineTo(s2.x, s2.y); ctx.stroke(); ctx.restore(); } if (d.w === 'ang' && d.e2 && d.e.t === 'line' && d.e2.t === 'line') { const pts = angleArcPoints(d.e, d.e2, 25); ctx.strokeStyle = '#34506f'; ctx.lineWidth = 1 * dpr; ctx.beginPath(); pts.forEach((q, i) => { const sp = toScreen(q); if (i) ctx.lineTo(sp.x, sp.y); else ctx.moveTo(sp.x, sp.y); }); ctx.stroke(); } const s = toScreen(d.pos); const t = dimText(d); ctx.font = `${12 * dpr}px sans-serif`; const w = ctx.measureText(t).width + 8 * dpr; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#34506f'; ctx.lineWidth = 1 * dpr; ctx.fillRect(s.x, s.y - 9 * dpr, w, 18 * dpr); ctx.strokeRect(s.x, s.y - 9 * dpr, w, 18 * dpr); ctx.fillStyle = '#123'; ctx.fillText(t, s.x + 4 * dpr, s.y + 4 * dpr); }
   ctx.strokeStyle = '#1f6fd1';
   if (hoverSnap && tool !== 'none' && tool !== 'select' && tool !== 'trim' && tool !== 'extend' && tool !== 'split') { const hs = toScreen(hoverSnap); ctx.save(); ctx.setLineDash([]); ctx.strokeStyle = '#e8590c'; ctx.lineWidth = 2 * dpr; ctx.strokeRect(hs.x - 7 * dpr, hs.y - 7 * dpr, 14 * dpr, 14 * dpr); ctx.restore(); }
   if (hover && tool !== 'none' && Math.hypot(hover.x, hover.y) < 1e-9) { const o2 = toScreen({ x: 0, y: 0 }); ctx.fillStyle = '#2bb24c'; ctx.beginPath(); ctx.arc(o2.x, o2.y, 5 * dpr, 0, 7); ctx.fill(); }
@@ -281,7 +286,7 @@ let pan: { x: number; y: number } | null = null;
 const cap = (id: number) => { try { sk.setPointerCapture(id); } catch { /* the pointer is already gone: the tap still counts */ } };
 sk.addEventListener('pointerdown', (e) => {
   if (e.button === 2) return; // right click opens the Inventor-style OK / Cancel menu
-  if ((tool === 'select' || tool === 'none') && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const r0 = sk.getBoundingClientRect(); const d0 = dimLabelHit((e.clientX - r0.left) * devicePixelRatio, (e.clientY - r0.top) * devicePixelRatio); if (d0) { openDimBox(d0.e, d0.w, d0.pos, undefined, d0.e2); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; } }
+  if ((tool === 'select' || tool === 'none') && !e.shiftKey && !e.ctrlKey && !e.metaKey) { const r0 = sk.getBoundingClientRect(); const d0 = dimLabelHit((e.clientX - r0.left) * devicePixelRatio, (e.clientY - r0.top) * devicePixelRatio); if (d0) { openDimBox(d0.e, d0.w, d0.pos, undefined, d0.e2, d0.ea, d0.eb); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; } }
   if (drag && (tool === 'rect' || tool === 'circle')) { cap(e.pointerId); drag.cur = pt(e); const c = current(); if (c) { sketch.push(c); drag = null; draw(); props(); dimAfterDraw(c); return; } drag = null; draw(); props(); return; } // second click commits (lesson: click, move, click)
   if (e.button === 1 || e.shiftKey) { pan = { x: e.clientX, y: e.clientY }; return; }
   cap(e.pointerId); const p = pt(e); const pr = ptRaw(e);
@@ -447,6 +452,10 @@ sk.addEventListener('pointerdown', (e) => {
     const inp = $<HTMLInputElement>('dimin'); inp.value = isCh ? '2' : String(filR); msg(isCh ? (tool === 'sch1' ? 'Chamfer distance (mm, both sides): type the value, then OK or Enter.' : 'Chamfer distance 1 (mm, along the first line of the corner): type it, then OK or Enter.') : 'Fillet radius (mm): type the value, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
   }
   if (tool === 'dim') {
+    const pk = ppPick(p);
+    if (pk) { const first = dimPt; dimPt = pk;
+      if (first && first.l !== pk.l) { const p1 = endPoint(first.l, first.e), p2 = endPoint(pk.l, pk.e); openDimBox(first.l, 'pp', ppAnchor(p1, p2), undefined, pk.l, first.e, pk.e); msg(`Distance between the two points: type it and press Enter, or Escape to keep ${+ppDist(p1, p2).toFixed(3)} mm.`); setTimeout(() => { const i3 = $<HTMLInputElement>('dimin'); i3.focus(); i3.select(); }, 0); return; }
+      msg('Point picked: now click the other point (an end of another line).'); return; }
     const h = dimHit(p); if (!h) { msg('Dimension: click a line, circle, arc or rectangle edge.'); return; }
     const first = dimPair; dimPair = h.e.t === 'line' ? h.e : null;
     if (first && first !== h.e && first.t === 'line' && h.e.t === 'line') {
@@ -733,12 +742,27 @@ const commitDim = async () => {
   if (regPts) { commitRegular(); return; }
   if (filPt) { commitFillet(); return; }
   if (!dimTarget) return; const inp = $<HTMLInputElement>('dimin'); const t = dimTarget;
+  if (t.w === 'pp' && t.e2) { // a distance between two picked points: the solver holds it through the pdist constraint
+    const p1 = endPoint(t.e as unknown as Seg, t.ea ?? 0), p2 = endPoint(t.e2 as unknown as Seg, t.eb ?? 0), d0 = ppDist(p1, p2);
+    if ($<HTMLInputElement>('dimref').checked) { const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb); if (exd) exd.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, ref: true, ea: t.ea, eb: t.eb }); closeDimBox(); ck(); props(); draw(); msg(`Reference distance ${ppText(d0, true)}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return; }
+    let dv: number; try { dv = evalExpr(inp.value, resolveParams(params)); } catch (er2) { msg((er2 as Error).message); return; }
+    if (!(dv > 0)) { msg('A distance must be more than 0. Nothing changed.'); return; }
+    const snapP = JSON.stringify(fullSnap()); const hlP = hist.length;
+    cons = cons.filter((c) => !((c.k as string) === 'pdist' && ((c.l === t.e && c.m === t.e2) || (c.l === t.e2 && c.m === t.e))));
+    cons.push({ k: 'pdist' as never, l: t.e as unknown as L, m: t.e2 as unknown as L, v: dv, ea: t.ea, eb: t.eb });
+    try { await solveAll(sketch.filter((en) => en.t === 'line') as L[], cons); }
+    catch (erP) { restoreSrc(JSON.parse(snapP)); hist.length = Math.min(hist.length, hlP); closeDimBox(); props(); draw(); msg('Distance refused: ' + (erP as Error).message + ' Nothing changed.'); return; }
+    const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb);
+    if (!exd) dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, v: dv, ea: t.ea, eb: t.eb }); else { exd.v = dv; delete exd.ref; }
+    closeDimBox(); ck(); props(); draw();
+    msg(`Distance set: ${ppText(dv)} mm between the two points.`); return;
+  }
   if (t.e2) { // an angle between two lines: the solver holds it, so the sketch follows the number
     const l1 = t.e as unknown as L, l2 = t.e2 as unknown as L;
     if ($<HTMLInputElement>('dimref').checked) {
       const exa = dims.find((d) => d.e === t.e && d.e2 === t.e2);
       if (exa) exa.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'ang', pos: t.pos, ref: true });
-      dimTarget = null; dimPair = null; $('dimbox').style.display = 'none'; ck(); props(); draw();
+      closeDimBox(); ck(); props(); draw();
       msg(`Reference angle ${angleText(angleAtDeg(l1, l2), true)}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return;
     }
     let av: number; try { av = evalExpr(inp.value, resolveParams(params)); } catch (er1) { msg((er1 as Error).message); return; }
@@ -750,13 +774,13 @@ const commitDim = async () => {
     catch (erA) { restoreSrc(JSON.parse(snapA)); hist.length = Math.min(hist.length, hlA); dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg('Angle refused: ' + (erA as Error).message + ' Nothing changed.'); return; }
     const exa = dims.find((d) => d.e === t.e && d.e2 === t.e2);
     if (!exa) dims.push({ e: t.e, e2: t.e2, w: 'ang', pos: t.pos, v: av }); else { exa.v = av; delete exa.ref; }
-    dimTarget = null; dimPair = null; $('dimbox').style.display = 'none'; ck(); props(); draw();
+    closeDimBox(); ck(); props(); draw();
     msg(`Angle set: ${angleText(angleAtDeg(l1, l2))} between the two lines.`); return;
   }
   if ($<HTMLInputElement>('dimref').checked) { // a reference dimension reads the shape and changes nothing
     const ex0 = dims.find((d) => d.e === t.e && d.w === t.w);
     if (ex0) { ex0.ref = true; delete ex0.x; } else dims.push({ e: t.e, w: t.w, pos: t.pos, ref: true });
-    dimTarget = null; dimPair = null; $('dimbox').style.display = 'none'; ck(); props(); draw();
+    closeDimBox(); ck(); props(); draw();
     msg(`Reference dimension ${dimText({ e: t.e, w: t.w, pos: t.pos, ref: true })}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return; }
 
   let val: number; try { val = evalExpr(inp.value, resolveParams(params)); } catch (er0) { msg((er0 as Error).message); return; }
@@ -776,19 +800,19 @@ const commitDim = async () => {
   if (t.e.t === 'circle' && cons.some((c) => ['tanlc', 'tancc', 'conc', 'eqr'].includes(c.k as string))) { try { await solveAll(sketch.filter((e) => e.t === 'line') as L[], cons); ck(); } catch { /* the dimension is kept even if the re-solve fails */ } }
   msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
   catch (er) { if (conflict) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); } msg((er as Error).message); return; }
-  dimTarget = null; dimPair = null; $('dimbox').style.display = 'none'; draw();
+  closeDimBox(); draw();
   if (dimChain.length) { const nx = dimChain.shift()!; openDimBox(nx.e, nx.w, dimAnchor(nx.e, nx.w)); msg(`${dimName(nx.w)} (mm): type the value and press Enter, or Escape to keep ${+dimValue(nx.e, nx.w).toFixed(3)} mm.`); }
 };
 $('dimok').onclick = commitDim;
-{ const dc = document.getElementById('dimcancel'); if (dc) dc.onclick = () => { dimTarget = null; dimPair = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; msg('Value box closed. Nothing changed.'); }; }
-$('dimin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitDim(); if (ev.key === 'Escape') { dimTarget = null; dimPair = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; } });
+{ const dc = document.getElementById('dimcancel'); if (dc) dc.onclick = () => { dimTarget = null; dimPair = null; dimPt = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; msg('Value box closed. Nothing changed.'); }; }
+$('dimin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') commitDim(); if (ev.key === 'Escape') { dimTarget = null; dimPair = null; dimPt = null; dimChain = []; filPt = null; chmPt = null; chmStage = 0; regPts = null; $('dimbox').style.display = 'none'; } });
 const ctxm = $('ctxm');
 const endTool = (exitTool: boolean) => { polyPts = []; segPts = []; drag = null; if (exitTool) { tool = 'none'; refreshButtons(); } ctxm.style.display = 'none'; draw(); };
 sk.addEventListener('dblclick', (e) => {
   if (mode !== 'sketch') return;
   const r = sk.getBoundingClientRect(); const dpr = devicePixelRatio;
   const d0 = dimLabelHit((e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr);
-  if (d0) { openDimBox(d0.e, d0.w, d0.pos, undefined, d0.e2); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; }
+  if (d0) { openDimBox(d0.e, d0.w, d0.pos, undefined, d0.e2, d0.ea, d0.eb); msg(`${dimName(d0.w)}: type the new value and press Enter (the shape takes it exactly).`); return; }
   const p = ptRaw(e as unknown as PointerEvent); const h = dimHit(p); if (!h) return;
   const ex = dims.find((x) => x.e === h.e && x.w === h.w); const ws = primaryDims(h.e);
   dimChain = ws.filter((w) => w !== h.w).map((w) => ({ e: h.e, w }));
@@ -1072,10 +1096,7 @@ function refreshPats() {
   pats = pats.filter((p) => p.src.every((e) => have.has(e)));
   for (const p of pats) p.cp.forEach((grp, gi) => { const f = patTfOf(p.k, p.tf[gi]); grp.forEach((c, k) => { if (!c || !have.has(c)) return; const nw = transformEntity(p.src[k], f) as unknown as Record<string, unknown>; const cur = c as unknown as Record<string, unknown>; if (JSON.stringify(nw) === JSON.stringify(cur)) return; for (const key of Object.keys(cur)) delete cur[key]; Object.assign(cur, nw); }); });
 }
-function fullSnap(): SketchSrc {
-  refreshPats(); const ix = (o: unknown) => sketch.indexOf(o as Entity);
-  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0 && (!d.e2 || ix(d.e2) >= 0)).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}), ...(d.e2 ? { e2: ix(d.e2) } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
-}
+function fullSnap(): SketchSrc { return packSrc({ sketch, cons, dims, pats, params }, refreshPats) ?? { ents: [], cons: [], dims: [] }; }
 function ck() {
   if (restoring || mode !== 'sketch') return;
   const s = JSON.stringify(fullSnap());
@@ -1170,16 +1191,8 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- actions ----------
-function snapshotSrc(): SketchSrc | null {
-  if (!sketch.some((e) => e.t === 'line' || e.t === 'arc' || isPt(e) || e.cn) && !cons.length && !dims.length && !pats.length && !params.length) return null;
-  refreshPats(); const ix = (o: unknown) => sketch.indexOf(o as Entity);
-  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0 && (!d.e2 || ix(d.e2) >= 0)).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}), ...(d.e2 ? { e2: ix(d.e2) } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
-}
-function restoreSrc(s: SketchSrc) {
-  sketch = clone(s.ents); pats = (s.pats ?? []).map((p: SketchPat) => ({ k: p.k, src: p.src.map((i) => sketch[i]), cp: p.cp.map((g) => g.map((i) => (i >= 0 ? sketch[i] : undefined))), tf: p.tf.map((r) => [...r]) })).filter((p) => p.src.every(Boolean)); dims = s.dims.map((d) => ({ e: sketch[d.e], w: d.w as Dim['w'], pos: d.pos, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}), ...(d.e2 !== undefined ? { e2: sketch[d.e2] } : {}) })); params = (s.prm ?? []).map((q) => ({ ...q }));
-  cons = s.cons.map((c) => ({ k: c.k as Con['k'], l: sketch[c.l] as unknown as L, ...(c.m !== undefined ? { m: sketch[c.m] as unknown as L } : {}), ...(c.n !== undefined ? { n: sketch[c.n] as unknown as L } : {}), ...(c.v !== undefined ? { v: c.v } : {}) }));
-  for (const c of cons) { if ((c.k as string) !== 'pcoin') continue; const pe = c.l as unknown as PointE, ln = c.m as unknown as { a: P; b: P }; if (!pe?.p || !ln?.a) continue; const q = (c.v ?? 0) ? ln.b : ln.a; pcoinLast.set(c, { pt: { ...pe.p }, end: { x: q.x, y: q.y } }); }
-}
+function snapshotSrc(): SketchSrc | null { return packSrc({ sketch, cons, dims, pats, params }, refreshPats); }
+function restoreSrc(s: SketchSrc) { const r = unpackSrc(s, pcoinLast); sketch = r.sketch; cons = r.cons; dims = r.dims as Dim[]; pats = r.pats; params = r.params; }
 /** Associative Project Geometry: when a sketch is opened, projected copies whose source feature changed are replaced by the current projection, unless a projected line or circle has constraints or dimensions (then it stays and is flagged STALE). Returns a message when something changed or was blocked. */
 function autoRefreshProjections(): string | null {
   if (mode !== 'sketch') return null;
@@ -1464,7 +1477,7 @@ $('finish').onclick = () => {
   let src: SketchSrc | null = null; let openOnly = false;
   try { src = snapshotSrc(); const prof = sketch.filter((e) => !e.cn && !isPt(e)); if (!prof.length) throw new Error('The sketch has only construction shapes or points. Draw at least one normal shape for the profile.'); let rl: Entity[]; try { rl = resolveLoops(prof); } catch (e) { if (!/^Open profile/.test((e as Error).message) || !prof.some((q) => q.t === 'line')) throw e; rl = prof; openOnly = true; } if (!openOnly) buildGeometry('extrude', rl, 1); sketch = rl; } catch (e) { msg((e as Error).message); return; }
   const kind = editing !== null ? (features[editing].kind as 'extrude' | 'revolve' | 'sweep' | 'loft' | 'coil') : null;
-  pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model'); rebuild(); dimTarget = null; dimPair = null; dimChain = []; $('dimbox').style.display = 'none';
+  pending = clone(sketch); pendingSrc = src; cons = []; dims = []; params = []; prmBox.style.display = 'none'; sketch = []; setMode('model'); rebuild(); dimTarget = null; dimPair = null; dimPt = null; dimChain = []; $('dimbox').style.display = 'none';
   if (openOnly) msg('Sketch finished with an open profile: Rib can use it (a wall along one straight line). Extrude, Revolve, Sweep, Loft and Coil need a closed profile.');
   else if (editing !== null && kind) fd.open(kind, features[editing].depth, features[editing].op, features[editing].dir); else msg('Sketch finished. Choose Extrude, Revolve, Sweep, Loft or Coil.');
 };
@@ -1837,7 +1850,7 @@ $('addnum').onclick = () => {
   else { msg('Pick Rectangle (W, H) or Circle (R) and enter positive values in mm'); return; }
   draw(); props();
 };
-document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; dimTarget = null; dimPair = null; $('dimbox').style.display = 'none'; refreshButtons(); draw(); msg(toolMessage(labelOf(Array.from(b.childNodes).map((n) => ({ tag: (n as Element).tagName || '', nodeType: n.nodeType, text: n.textContent }))), b.getAttribute('title'))); }));
+document.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach((b) => (b.onclick = () => { tool = b.dataset.tool as typeof tool; filPt = null; chmPt = null; chmStage = 0; regPts = null; conPick = null; symPick = []; ptPick = null; cirPick = null; polyPts = []; segPts = []; ctan3Pick = []; arctStart = null; closeDimBox(); refreshButtons(); draw(); msg(toolMessage(labelOf(Array.from(b.childNodes).map((n) => ({ tag: (n as Element).tagName || '', nodeType: n.nodeType, text: n.textContent }))), b.getAttribute('title'))); }));
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view!)));
 $('bt').onclick = () => $('browser').classList.toggle('open');
 
