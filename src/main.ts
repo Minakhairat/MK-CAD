@@ -7,7 +7,7 @@ import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
 import { installTreeNames } from './tree-names';
 import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
-import { filletJoins } from './fillet-join';
+import { filletJoins, changedArcRadii } from './fillet-join';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -766,6 +766,10 @@ const commitDim = async () => {
     if (t.e.t === 'arc') { const arc = t.e; const k3 = circle3(arc.a, arc.b, arc.m); const tl = cons.find((c) => (c.k as string) === 'tanla' && (c.l as unknown) === arc);
       if (k3 && tl) { const ln = tl.m as unknown as { a: P; b: P }; const ll = Math.hypot(ln.b.x - ln.a.x, ln.b.y - ln.a.y); const d = Math.abs((ln.b.x - ln.a.x) * (ln.a.y - k3.c.y) - (ln.a.x - k3.c.x) * (ln.b.y - ln.a.y)) / ll;
         if (Math.abs(d - k3.r) > 1e-3) { conflict = true; throw new Error(`Dimension refused: this arc is tangent to a line and its two ends are fixed, so a radius of ${val} mm would break the tangency. Nothing changed.`); } } }
+    { 
+      const sb = JSON.parse(snapBefore) as { ents?: unknown };
+      const rad = changedArcRadii((Array.isArray(sb.ents) ? sb.ents : []) as never, sketch as unknown as never, t.e.t === 'arc' ? [t.e] : []);
+      if (rad.length) { conflict = true; throw new Error(`Dimension refused: it would change a fillet arc from R${+rad[0].was.toFixed(3)} to R${+rad[0].now.toFixed(3)} mm, and holding the radius through a change is not built yet. Nothing changed.`); } }
     { const tear = tornBy(JSON.parse(snapBefore), sketch as unknown as Array<Record<string, unknown>>); if (tear) { conflict = true; throw new Error(tear); } }
     if (!cons.some((c) => c.k !== 'len')) { const vals0 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals0); if (b) { conflict = true; throw new Error(`Dimension refused: it would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}) because they share end points. Nothing changed.`); } } }
     if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg('Dimension refused: ' + (er as Error).message + ' Nothing changed.'); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; if (xt) ex.x = xt; else delete ex.x; } }
