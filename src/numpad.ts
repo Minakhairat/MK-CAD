@@ -41,6 +41,7 @@ function open(el: HTMLInputElement) {
   if (!pad) pad = build();
   pad.style.display = 'grid';
   document.body.classList.add('padopen');
+  window.dispatchEvent(new Event('resize')); // the dialogs refit: they now have to end above the keypad
   requestAnimationFrame(() => {
     if (!pad || !cur) return;
     const top = pad.getBoundingClientRect().top;
@@ -55,6 +56,7 @@ function close() {
   if (cur) { const el = cur; cur = null; const n = parseFloat(el.value); if (el.value.trim() !== '' && !isFinite(n)) el.value = ''; else if (el.value.endsWith('.')) el.value = String(n); fire(el, 'change'); }
   if (pad) pad.style.display = 'none';
   document.body.classList.remove('padopen');
+  window.dispatchEvent(new Event('resize')); // the keypad is gone: the dialogs may use the room again
 }
 
 /** Wire the keypad to every numeric field in the page, including ones created later. No effect on a mouse. */
