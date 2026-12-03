@@ -67,3 +67,19 @@ export const angleRad = (deg: number): number => (deg * Math.PI) / 180;
 
 /** The label as drawn: degrees to three places, in parentheses when the dimension only reads the sketch. */
 export const angleText = (deg: number, ref = false): string => { const t = `${+deg.toFixed(3)}\u00B0`; return ref ? `(${t})` : t; };
+
+/** Points along the arc that shows the angle: from the direction of the first line to the direction of
+ *  the second, `r` mm from the vertex. Draw a line through them and the angle reads at a glance. */
+export function angleArcPoints(l1: Seg, l2: Seg, r: number, steps = 12): P[] {
+  const m = angleVertex(l1, l2);
+  const far = (s: Seg): P => (Math.hypot(s.a.x - m.x, s.a.y - m.y) >= Math.hypot(s.b.x - m.x, s.b.y - m.y) ? s.a : s.b);
+  const u = norm({ x: far(l1).x - m.x, y: far(l1).y - m.y }) ?? { x: 1, y: 0 };
+  const v = norm({ x: far(l2).x - m.x, y: far(l2).y - m.y }) ?? { x: 1, y: 0 };
+  const a0 = Math.atan2(u.y, u.x);
+  let d = Math.atan2(v.y, v.x) - a0;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  const out: P[] = [];
+  for (let i = 0; i <= steps; i++) { const a = a0 + (d * i) / steps; out.push({ x: m.x + Math.cos(a) * r, y: m.y + Math.sin(a) * r }); }
+  return out;
+}
