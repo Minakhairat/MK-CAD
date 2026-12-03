@@ -1,0 +1,55 @@
+// The angle between two lines: the number, the vertex, the label point and the solver value.
+import { angleAtDeg, angleAnchor, angleText, angleRad, angleVertex, meetPoint, Seg } from './dim-angle';
+const log: string[] = []; let fails = 0;
+const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
+const near = (a: number, b: number, m: string, tol = 1e-4) => ok(Math.abs(a - b) <= tol, m, `got=${a} want=${b}`);
+const P = (x: number, y: number) => ({ x, y });
+const S = (ax: number, ay: number, bx: number, by: number): Seg => ({ a: P(ax, ay), b: P(bx, by) });
+
+// A square corner: 90 degrees, meeting at the origin, label 10 mm out on the bisector.
+const h = S(0, 0, 10, 0), v = S(0, 0, 0, 10);
+near(angleAtDeg(h, v), 90, 'a right angle measures 90');
+near(meetPoint(h, v)!.x, 0, 'the two lines meet at the origin (x)');
+near(meetPoint(h, v)!.y, 0, 'the two lines meet at the origin (y)');
+const a90 = angleAnchor(h, v, 10);
+near(a90.x, 7.0711, 'the label sits on the bisector (x)');
+near(a90.y, 7.0711, 'the label sits on the bisector (y)');
+
+// 45 degrees, and the label on the 22.5 degree bisector.
+const d45 = S(0, 0, 10, 10);
+near(angleAtDeg(h, d45), 45, 'a 45 degree corner measures 45');
+const a45 = angleAnchor(h, d45, 10);
+near(a45.x, 9.2388, '45 degree label x');
+near(a45.y, 3.8268, '45 degree label y');
+
+// An obtuse corner reads the angle the drawing shows, not its supplement.
+const obt = S(0, 0, -5, 5 * Math.sqrt(3));
+near(angleAtDeg(h, obt), 120, 'a 120 degree corner measures 120');
+
+// The direction a line was drawn in does not change the angle.
+near(angleAtDeg(S(10, 0, 0, 0), v), 90, 'a line drawn backwards still measures 90');
+
+// Parallel lines: no meeting point, zero angle, vertex halfway between them, label across the gap.
+const par = S(0, 5, 10, 5);
+ok(meetPoint(h, par) === null, 'parallel lines have no meeting point');
+near(angleAtDeg(h, par), 0, 'parallel lines measure 0');
+const pv = angleVertex(h, par);
+near(pv.x, 5, 'parallel vertex x sits between the lines');
+near(pv.y, 2.5, 'parallel vertex y sits between the lines');
+const pa = angleAnchor(h, par, 4);
+near(pa.y, 4.5, 'parallel label sits halfway across the gap');
+
+// A line with no length cannot give a direction, and must not divide by zero.
+near(angleAtDeg(S(0, 0, 0, 0), v), 0, 'a zero-length line measures 0 instead of NaN');
+ok(isFinite(angleAnchor(S(0, 0, 0, 0), v, 5).x), 'a zero-length line still gives a finite label point');
+
+// The solver wants radians; the label wants degrees with the degree sign.
+near(angleRad(180), Math.PI, '180 degrees is pi radians');
+near(angleRad(90), Math.PI / 2, '90 degrees is half pi');
+ok(angleText(90) === '90\u00B0', 'the label reads 90 degrees, like the length labels drop trailing zeros', angleText(90));
+ok(angleText(60, true) === '(60\u00B0)', 'a reference angle reads in parentheses', angleText(60, true));
+ok(angleText(120.00049) === '120\u00B0', 'trailing zeros are dropped', angleText(120.00049));
+
+console.log(log.join('\n'));
+if (fails) { console.error(`${fails} dim-angle test(s) FAILED`); process.exit(1); }
+console.log('dim-angle tests passed');
