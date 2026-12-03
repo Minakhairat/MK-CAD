@@ -48,7 +48,7 @@ ok(/Keep this page open/.test(saveSketchNotPacked()), 'the not-packed message sa
 // A kept unfinished sketch is visible after a reload.
 ok(keptSketchNote().startsWith(' '), 'the note appends cleanly to the Opened line');
 ok(/unfinished sketch/i.test(keptSketchNote()) && /Start 2D Sketch/.test(keptSketchNote()), 'the note says a sketch is waiting and how to continue it');
-eq(pendingSketchLabel(true), 'Unfinished sketch (kept with its dimensions)', 'the tree says the kept sketch still has its dimensions');
+eq(pendingSketchLabel(true), 'Unfinished sketch (kept from last time)', 'the tree says the sketch was kept from the last session');
 eq(pendingSketchLabel(false), 'Sketch (not used yet)', 'a sketch drawn in this session keeps the plain label');
 ok(!/not used yet/.test(pendingSketchLabel(true)), 'a kept sketch is never labelled as if it were brand new');
 ok(/New part/.test(newDocText()) && /Open a saved file/.test(newDocText()), 'New Part says the old model is gone and how to get it back');
