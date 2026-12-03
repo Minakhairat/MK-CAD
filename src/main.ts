@@ -6,7 +6,7 @@ import { cleanFeature } from './feature-clean';
 import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
 import { installTreeNames } from './tree-names';
-import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
+import { toolMessage, modCancelText, dialogOpenText, labelOf, keptSketchNote, pendingSketchLabel, saveText, newDocText } from './status-msg';
 import { filletJoins, changedArcRadii } from './fillet-join';
 import { dimMovingEnd } from './dim-end';
 import { applyDim } from './dim-apply';
@@ -1037,7 +1037,7 @@ function tree() {
     if (f.onFace && !f.sup && faceGone(features.slice(0, i).filter((x) => !isMod(x.kind) && x.op !== 'cut' && !x.sup).map((x) => x.geo), f.plane ?? 'XY', f.orient, f.off ?? 0)) node(`Warning: the face of Sketch${i + 1} no longer exists. It stays at its old place.`, 3, 'w');
   });
   node('End of Part', 1, 'e');
-  if (pending) node('Sketch (not used yet)', 1, 's', undefined, () => { if (mode === 'model') { editing = null; pickPlane(curPlane); } });
+  if (pending) node(pendingSketchLabel(!!pendingSrc), 1, 's', undefined, () => { if (mode === 'model') { editing = null; pickPlane(curPlane); } });
   if (mode === 'sketch') node(editing !== null ? `Editing Sketch${editing + 1}` : 'Sketch in progress', 1, 's', undefined, undefined, true);
 }
 /** Edit an arc end point from Properties. The arc keeps its middle point. When that end is joined to a line end, the line end follows (two way), then the line solver runs and may move things further; any failure restores every arc and line exactly. */
@@ -1883,7 +1883,7 @@ async function load(text: string) {
   ucsList = Array.isArray(d.wcs) ? d.wcs.filter((u: any) => u && typeof u.n === 'string' && [u.x, u.y, u.z].every((v: any) => typeof v === 'number' && isFinite(v) && Math.abs(v) <= 100000)).slice(0, 50).map((u: any) => ({ n: String(u.n).slice(0, 40), x: u.x, y: u.y, z: u.z })) : [];
   gparams = []; if (Array.isArray(d.gp)) { const g = d.gp.filter((q: any) => q && typeof q.name === 'string' && typeof q.expr === 'string').slice(0, 50).map((q: any) => ({ name: q.name, expr: q.expr })); try { resolveParams(g); gparams = g; } catch { gparams = []; } }
   matIdx = Math.max(0, MATS.findIndex((x) => x[0] === d.mat));
-  curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).`);
+  curOrient = d.pendingOrient && typeof d.pendingOrient === 'object' ? { r: ([0, 1, 2, 3].includes(d.pendingOrient.r) ? d.pendingOrient.r : 0) as 0 | 1 | 2 | 3, f: !!d.pendingOrient.f } : {}; curPlane = d.pendingPlane === 'XZ' || d.pendingPlane === 'YZ' ? d.pendingPlane : 'XY'; curOff = typeof d.pendingOff === 'number' && isFinite(d.pendingOff) ? d.pendingOff : 0; pending = d.sketch?.length ? d.sketch : null; pendingSrc = pending && d.pendingSrc ? d.pendingSrc : null; sketch = []; sel = null; editing = null; setMode('model'); rebuild(); setView('home'); tree(); refreshButtons(); const dr = d.draft; if (dr && Number.isInteger(dr.i) && features[dr.i] && Array.isArray(dr.sketch) && dr.sketch.length && !isMod(features[dr.i].kind)) { editing = dr.i; sel = dr.i; curPlane = features[dr.i].plane ?? 'XY'; curOrient = features[dr.i].orient ?? {}; curOff = features[dr.i].off ?? 0; startSketch(dr.sketch, dr.src ?? null); msg(`Opened with an unfinished edit of Sketch${dr.i + 1}. Change it, then Finish Sketch (nothing was committed).`); return; } const ov = shown ? null : overlapPair(); msg(ov ? `Opened with a warning: features ${ov[0] + 1} and ${ov[1] + 1} overlap (bounding boxes). They are separate meshes, not a joined part; export is blocked until fixed.` : `Opened: ${features.length} feature(s).${pending && pendingSrc ? keptSketchNote() : ''}`);
 }
 // Every dialog stays inside the window: title and buttons pinned, body scrolls.
 installDialogFit(document, () => { const p = document.getElementById('numpad'); return document.body.classList.contains('padopen') && p ? p.offsetHeight : 0; });
@@ -1911,7 +1911,7 @@ installTreeNames();
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
 (window as any).__cad.dimsNow = () => dims.map((d) => ({ w: d.w, ref: !!d.ref, v: d.v, x: d.x, label: dimText(d) }));
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
-$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); msg('Saved part.cadlite.json. Your browser puts it in its download location.'); };
+$('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); msg(saveText({ sketchMode: mode === 'sketch', shapes: sketch.length, src: liveSketch()?.src, detail: cons.length + dims.length + pats.length + params.length })); };
 setupSaveAs(document.getElementById('saveas'), serialize, msg);
 $('open').onclick = () => $('file').click();
 // New part: clears the model in this browser. It asks first, because the autosave holds the only copy
@@ -1925,7 +1925,7 @@ $('newdoc').onclick = () => {
   edgePick = []; facePts = []; edgePickOn = false; hlHide();
   setMode('model'); rebuild(); setView('home'); tree(); refreshButtons();
   try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ }
-  msg('New part started. The previous model is gone from this browser; Open a saved file to get it back.');
+  msg(newDocText());
 };
 setupTouch($('dimin') as HTMLInputElement);
 $('imp').onclick = () => ($('impfile') as HTMLInputElement).click();
