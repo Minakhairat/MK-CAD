@@ -1,0 +1,26 @@
+import { dimValue, dimName, primaryDims, dimAnchor, dimText } from './dim-label';
+import { Entity } from './geometry';
+let bad = 0;
+const ok = (c: boolean, m: string) => { if (c) console.log('PASS ' + m); else { bad++; console.error('FAIL ' + m); } };
+const near = (a: number, b: number, m: string) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b + ')');
+const line = { t: 'line', a: { x: 0, y: 0 }, b: { x: 3, y: 4 } } as unknown as Entity;
+const circ = { t: 'circle', c: { x: 1, y: 2 }, r: 5 } as unknown as Entity;
+const rect = { t: 'rect', a: { x: 0, y: 0 }, b: { x: 60, y: 40 } } as unknown as Entity;
+const arc = { t: 'arc', a: { x: -6, y: 0 }, b: { x: 6, y: 0 }, m: { x: 0, y: 6 } } as unknown as Entity;
+near(dimValue(line, 'len'), 5, 'a line measures its length');
+near(dimValue(circ, 'dia'), 10, 'a circle measures its diameter');
+near(dimValue(rect, 'w'), 60, 'a rectangle measures its width');
+near(dimValue(rect, 'h'), 40, 'a rectangle measures its height');
+near(dimValue(arc, 'rad'), 6, 'an arc measures its radius to 6 mm');
+ok(dimName('len') === 'Length' && dimName('dia') === 'Diameter' && dimName('rad') === 'Radius' && dimName('w') === 'Width' && dimName('h') === 'Height', 'every measurement has its name');
+ok(primaryDims(line).join() === 'len' && primaryDims(circ).join() === 'dia' && primaryDims(rect).join() === 'w,h', 'a drawn shape offers its own measurements');
+ok(dimAnchor(line, 'len').x === 1.5 && dimAnchor(line, 'len').y === 2, 'a line label sits at its midpoint');
+ok(dimAnchor(circ, 'dia').x === 6, 'a circle label sits on its rim');
+ok(dimText({ e: line, w: 'len' }) === '5', 'a driving length label is the bare number');
+ok(dimText({ e: circ, w: 'dia' }) === '\u00D810', 'a diameter label carries the diameter sign');
+ok(dimText({ e: arc, w: 'rad' }) === 'R6', 'an arc label carries R');
+ok(dimText({ e: line, w: 'len', ref: true }) === '(5)', 'a reference label is in parentheses');
+ok(dimText({ e: rect, w: 'w', x: 'w*2+5' }) === '60 = w*2+5', 'an expression label shows the expression');
+ok(dimText({ e: rect, w: 'w', x: 'w*2+5', ref: true }) === '(60 = w*2+5)', 'a reference label with an expression is parenthesised whole');
+if (bad) { console.error(bad + ' dim-label assertion(s) failed'); process.exit(1); }
+console.log('dim-label tests passed');
