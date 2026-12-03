@@ -33,6 +33,17 @@ export function angleAtDeg(l1: Seg, l2: Seg): number {
   return (Math.atan2(Math.abs(crossOf(u, v)), dotOf(u, v)) * 180) / Math.PI;
 }
 
+/** The angle to hand the solver. planegcs measures the angle between the two lines' own directions, while
+ *  angleAtDeg measures the angle at the corner toward the far end of each line: the two agree when the corner
+ *  sits at the same end of both lines, and are 180 apart when it sits at opposite ends. Handing planegcs the
+ *  corner angle unconverted made every joined pair look unsatisfiable to the read-back check. */
+export function solverAngleDeg(l1: Seg, l2: Seg, theta: number): number {
+  const m = meetPoint(l1, l2);
+  if (!m) return theta;
+  const atA = (s: Seg) => Math.hypot(s.a.x - m.x, s.a.y - m.y) <= Math.hypot(s.b.x - m.x, s.b.y - m.y);
+  return atA(l1) === atA(l2) ? theta : 180 - theta;
+}
+
 /** The point the angle turns around: where the lines meet, or the middle of the gap between parallel
  *  lines. */
 export function angleVertex(l1: Seg, l2: Seg): P {
