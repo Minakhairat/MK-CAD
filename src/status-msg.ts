@@ -55,3 +55,11 @@ export const saveText = (o: { sketchMode: boolean; shapes: number; src: unknown;
 
 /** The message a New Part leaves. */
 export const newDocText = (): string => 'New part started. The previous model is gone from this browser; Open a saved file to get it back.';
+
+/** The Draft dialog's explanation. */
+export const draftTip = (): string => 'Tilts the side faces by this angle. The bottom face of each solid stays where it is (neutral plane), so a positive angle leans the walls inward toward the top and a negative one outward. Faces: All flat side faces tilts every one; Picked faces tilts only the faces you click in the 3D view. Curved side faces are left alone; the kernel fails above 50°.';
+
+/** Deleting one dimension: what the box asks for, what it says when there is nothing to delete, and what it says after. */
+export const dimDeleteAsk = (): string => 'Double-click a dimension first, then press Delete.';
+export const dimDeleteNone = (): string => 'There is no dimension here to delete.';
+export const dimDeleteDone = (name: string): string => `${name} deleted. The shape is free again. Undo brings it back.`;
