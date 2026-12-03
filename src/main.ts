@@ -1917,7 +1917,7 @@ $('imp').onclick = () => ($('impfile') as HTMLInputElement).click();
   sel = list.length - 1; rebuild(); tree(); refreshButtons();
   msg(`Imported ${f.name}. Total volume: ${shownVol().toFixed(1)} mm³`);
 };
-($('file') as HTMLInputElement).onchange = async (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) { try { load(await f.text()); } catch { msg('Invalid file'); } } };
+($('file') as HTMLInputElement).onchange = async (e) => { const el = e.target as HTMLInputElement; const f = el.files?.[0]; el.value = ''; if (f) { try { load(await f.text()); } catch { msg('Invalid file'); } } };
 function overlapPair(): [number, number] | null {
   const bs = features.map((f) => bbox(f.kind, f.geo).expandByScalar(-1e-6));
   for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) if (bs[i].intersectsBox(bs[j])) return [i, j];
