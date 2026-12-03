@@ -7,6 +7,7 @@ import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
 import { installTreeNames } from './tree-names';
 import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
+import { filletJoins } from './fillet-join';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -665,7 +666,12 @@ const commitFillet = () => {
     const far = (l: Extrude_L) => (Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6 ? l.b : l.a);
     const f = filletCorner(P0, far(ls[0]), far(ls[1]), r);
     const set = (l: Extrude_L, q: P) => { if (Math.hypot(l.a.x - P0.x, l.a.y - P0.y) < 1e-6) l.a = { ...q }; else l.b = { ...q }; };
-    set(ls[0], f.t1); set(ls[1], f.t2); sketch.push({ t: 'arc', ...f.arc }); filR = r; msg(`Fillet R${+r.toFixed(3)} mm added.`); props();
+    set(ls[0], f.t1); set(ls[1], f.t2); const arcNew = { t: 'arc' as const, ...f.arc }; sketch.push(arcNew);
+    { // stored relations: each arc end sits on the line end it was cut to, so a later dimension moves them together instead of tearing the profile
+      const jv = filletJoins(arcNew, [ls[0], ls[1]]);
+      jv.forEach((v, i) => { if (v !== null) cons.push({ k: 'aend', l: arcNew as unknown as L, m: ls[i] as unknown as L, v } as Con); });
+    }
+    filR = r; msg(`Fillet R${+r.toFixed(3)} mm added. Its two ends are joined to the line ends it cut, so a dimension that moves a line takes the arc with it.`); props();
   } catch (er) { msg((er as Error).message); return; }
   filPt = null; $('dimbox').style.display = 'none'; draw();
 };
