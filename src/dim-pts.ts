@@ -13,3 +13,5 @@ export const ppDist = (p: P, q: P): number => Math.hypot(q.x - p.x, q.y - p.y);
 export const ppAnchor = (p: P, q: P): P => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
 /** The label as drawn: the number with trailing zeros dropped, in parentheses when the dimension only reads the shape. */
 export const ppText = (d: number, ref?: boolean): string => refLabel(String(+d.toFixed(3)), ref === true);
+/** The line end nearest a pick, as a line index and an end, or null when no end is within the limit. */
+export const pickEnd = (p: P, lines: Seg[], lim: number): { i: number; e: number } | null => { let best: { i: number; e: number } | null = null, bd = lim; lines.forEach((l, i) => { for (const e of [0, 1]) { const q = endPoint(l, e); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { i, e }; } } }); return best; };
