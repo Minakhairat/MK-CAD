@@ -49,8 +49,8 @@ export function dialogIdsInHtml(html: string): string[] {
  * The height the scrolling body may take: the window below the dialog's own top, minus the title,
  * the button row and a margin so the bottom border stays on screen.
  */
-export function bodyMaxHeight(viewportH: number, dialogTop: number, headerH: number, footerH: number, margin = 12): number {
-  return Math.max(80, Math.round(viewportH - dialogTop - headerH - footerH - margin));
+export function bodyMaxHeight(viewportH: number, dialogTop: number, headerH: number, footerH: number, margin = 12, reservedBottom = 0): number {
+  return Math.max(80, Math.round(viewportH - dialogTop - headerH - footerH - margin - Math.max(0, reservedBottom)));
 }
 
 /**
@@ -80,7 +80,7 @@ export function shrinkHeights(heights: number[], available: number, floor = 60):
  * Cap every dialog's body to the window and let it scroll. Safe to call twice.
  * Returns the ids it fitted.
  */
-export function installDialogFit(doc: Document = document): string[] {
+export function installDialogFit(doc: Document = document, reservedBottom: () => number = () => 0): string[] {
   const view = doc.defaultView;
   if (!view || doc.getElementById('dlgfit')) return [];
   const mark = doc.createElement('style');
@@ -104,7 +104,7 @@ export function installDialogFit(doc: Document = document): string[] {
       if (view.getComputedStyle(d).display === 'none') return;
       const top = d.getBoundingClientRect().top;
       const h = (head ? head.offsetHeight : 0) + (foot ? foot.offsetHeight : 0);
-      const room = bodyMaxHeight(view.innerHeight, top, h, 0);
+      const room = bodyMaxHeight(view.innerHeight, top, h, 0, 12, reservedBottom());
       bodies.forEach((b) => { b.style.maxHeight = ''; });
       const caps = shrinkHeights(bodies.map((b) => b.offsetHeight), room);
       bodies.forEach((b, i) => { if (caps[i] !== null) b.style.maxHeight = `${caps[i]}px`; b.scrollTop = 0; });
