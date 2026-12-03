@@ -1,5 +1,7 @@
 import { make_gcs_wrapper } from '@salusoft89/planegcs';
 import { solveLines, L, Con } from './solver-core';
+import { angleAtDeg } from './dim-angle';
+const ok = (c: boolean, m: string) => { if (!c) { console.error('FAIL', m); process.exit(1); } console.log('ok', m); };
 const near = (a: number, b: number, tol: number, m: string) => { if (Math.abs(a - b) > tol) { console.error('FAIL', m, a, b); process.exit(1); } console.log('ok', m, a.toFixed(4)); };
 const w = (await make_gcs_wrapper()) as any;
 const P = (x: number, y: number) => ({ x, y });
@@ -79,3 +81,17 @@ const P = (x: number, y: number) => ({ x, y });
   try { solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'fix', l: b }, { k: 'pdist', l: a, m: b, v: 50, ea: 1, eb: 0 }]); } catch { t = true; }
   if (!t) { console.error('FAIL point to point distance conflict not reported'); process.exit(1); }
   console.log('ok point to point distance that two fixed lines cannot meet is refused'); }
+
+// An angle dimension on two lines that share an end point: the corner takes the value exactly.
+{ const th = 33.69 * Math.PI / 180;
+  for (const want of [60, 90, 120]) {
+    const l1: L = { a: P(0, 0), b: P(15, 0) }, l2: L = { a: P(15, 0), b: P(15 + 18 * Math.cos(th), 18 * Math.sin(th)) };
+    solveLines(w, [l1, l2], [{ k: 'ang', l: l1, m: l2, v: want } as Con]);
+    near(angleAtDeg(l1, l2), want, 1e-2, `an angle of ${want} degrees holds on a joined corner`);
+    ok(Math.hypot(l2.b.x - l2.a.x, l2.b.y - l2.a.y) > 1e-9, `the second line is still a line after ${want}`);
+  }
+  const l1: L = { a: P(0, 0), b: P(15, 0) }, l2: L = { a: P(15, 0), b: P(15 + 18 * Math.cos(th), 18 * Math.sin(th)) };
+  const before = angleAtDeg(l1, l2); let threw = false;
+  try { solveLines(w, [l1, l2], [{ k: 'ang', l: l1, m: l2, v: before } as Con]); } catch { threw = true; }
+  if (threw) { console.error('FAIL an angle set to the value it already has was refused'); process.exit(1); }
+  near(angleAtDeg(l1, l2), before, 1e-2, 'setting an angle to the value it already has is accepted and changes nothing'); }
