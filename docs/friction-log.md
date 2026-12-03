@@ -1,0 +1,69 @@
+# JOB 1 friction log: one bracket end to end through the UI
+
+Bracket built with real mouse clicks only, no harness and no direct kernel calls:
+Extrusion1 8 mm (60 x 40 base plate, four lines, two R6 fillets, two holes) / Extrusion2 40 mm join (upright 50 x 8 on the base top face) / Rib3 6 mm wall, 20 mm high / Fillet4 R4 on two picked vertical edges / Extrusion5 8 mm cut (four holes through the upright).
+Final part: 5 features, Volume 34884.53 mm3, area 11876.04 mm2, CoG 30.000 / 25.972 / 14.622, bounding box 60 x 40 x 48 mm (all read from the Inspect > Physical card, exact kernel numbers).
+Exports: STEP 87,376 bytes, ISO-10303-21, AP242, Open CASCADE 8.0 processor. STL 490,129 bytes ASCII, 2,420 triangles, signed mesh volume 34884.4 mm3 (0.0003% off the kernel), mesh box exactly 60.00 x 40.00 x 48.00.
+Save and reopen: Save wrote part.cadlite.json (3,636 bytes); opened into an emptied part twice, 34884.53 mm3 both times.
+
+Ordered worst first. "Silently wrong" means the app reports success while the model is not what the user asked for.
+
+## A. Silently wrong: the app says it worked and the model is wrong
+
+1. RIB IGNORES THE SKETCH PLANE'S OFFSET. Rib 6 mm wide, height 20 mm, drawn on the top face of the 8 mm base plate (the sketch itself reported "plane XY, offset 8 mm"). The wall was built from world Z = 0, so it rose 12 mm above the base top, not the 20 mm the dialog promises ("Height (mm, up from the sketch plane)"). Proof by volume from the status bar: 34875.3 -> 36315.3 mm3, delta 1440 mm3. Footprint 20 x 6 = 120 mm2, and 1440 / 120 = 12 mm of height, not 20. Cause: src/main.ts ~1699 builds { kind:'rib', depth, sketch, rw } and never copies the sketch plane's off/plane; kernel-core.ts ~310 then does offZ(raw, f.off) with f.off undefined -> 0.
+2. A DIMENSION CHANGE TEARS THE PROFILE AT A FILLETED CORNER AND SAYS NOTHING. Dimension tool on the base plate's bottom line, 54 -> 64 mm. Status bar said "Dimension set: 64 mm". The line end moved to (64, 0) but the corner arc stayed at (54, 0), leaving a 10 mm gap in a closed profile, with no warning. Cause is structural: a neighbouring LINE is dragged along with the dimension (checked live: a four-line rectangle dimensioned 60 -> 64 kept every corner), but an ARC does not follow the line it is tangent to, so the profile opens at the filleted corner. Nothing stores a coincident relation when you draw (the arc panel itself reports "0 end on a line end"). Inventor auto-constrains as you draw and a dimension drives the whole loop.
+3. OPENING THE SAME FILE TWICE DID NOTHING. FIXED AND PUSHED (commit 7107d77, live): the #file input never reset its value, so the second Open of the same file in one session was a silent no-op with no message. Now the handler clears el.value first, like the import input already did. Verified live: empty part -> Open -> 5 features, 34884.53 mm3; same file again -> 5 features, 34884.53 mm3.
+4. EXTRUDE'S DIRECTION READOUT DOES NOT CHANGE ON FLIP. The line read "Profile: finished sketch. Direction: +Z." before and after pressing Flip, yet the Cut went the other way, so the flip took effect and only the label lies.
+5. PLAIN SAVE IGNORES THE DOCUMENT NAME. The title bar reads Part1.cadlite.json; Save wrote part.cadlite.json. Save As does honour a typed name, so the two disagree.
+
+## B. The control is unreachable or refuses the obvious thing
+
+6. THE HOLE DIALOG DOES NOT FIT THE WINDOW. At 1280 x 800 #mdlg measures 250 x 648 at y = 180, so it ends at y = 828. #mok and #mcancel sit at y = 797 with height 24: only their top 3 px are on screen. The dialog does not scroll (scrollHeight 646 = clientHeight 646, overflow visible, no max-height; the max-height rule only applies with body.padopen). My Cancel click at (412, 797) did nothing and the dialog stayed open across later actions. Hole is the tallest dialog and the only one with this problem; Fillet, Rib and Extrude fit.
+7. [CORRECTED - NOT A PRODUCT FAULT] I LOGGED THAT THE MODEL BROWSER DOES NOT SCROLL WITH THE WHEEL. It was my harness: puppeteer's mouse.wheel never reaches this app (the note at the end of this log says so). Re-run with real CDP wheel events in the same state (sketch edit, 7 shapes, #browser scrollHeight 1569 / clientHeight 588): the wheel took scrollTop 0 -> 700 -> 981, its maximum, over the tree, over Properties and over the pane edge; the last Properties row sat at y 528..745 in a pane ending at 756 and its Radius read 3 mm. No product change made. Original text: In sketch edit mode with 8 shapes the Properties panel is 1048 px tall inside a 588 px pane (#browser overflow:auto, scrollHeight 1434) and #props has no max-height. Wheel over the tree, over the properties and over the pane edge all left scrollTop at 0; PageDown only worked after focusing the pane programmatically. The Circle 7 radius field sat at y = 1422, unreachable by mouse. Touch scrolling on the phone is unverified.
+8. HOLE ONLY DRILLS ALONG THE BASE SOLID'S NORMAL. "Drilled from the top of the solid, along -Z." A hole through a vertical wall cannot be made with Hole at all; I sketched the four upright holes and used Extrude-Cut instead. Clicking a face does set the centre (it read X 30.11, Y 30 from the upright's front face) but cannot change the direction. This is a real gap against Inventor and belongs on the JOB 2 list.
+9. SKETCH FILLET REFUSES A RECTANGLE-TOOL CORNER. The tool says "Fillet: click a corner where two lines..." because the sfil handler only looks at line and arc endpoints and a Rectangle is a single entity. You must explode the rectangle into four lines first. (main.ts ~448)
+
+## C. Feedback that lies or goes stale
+
+10. THE STATUS BAR GOES STALE UNTIL THE NEXT CANVAS CLICK. Clicking Circle kept "Fillet R6 mm added."; clicking Start 2D Sketch kept "Exact volume: 18875.33 mm3"; clicking Extrude kept "Sketch finished. Choose Extrude..."; pressing Escape kept "Length (mm): type the value...". On a phone the status bar is the only confirmation that a tap registered.
+11. CANVAS CLICKS SNAP TO A 5 MM GRID WITH NO SIGN. A rectangle corner aimed at (5, 32) landed at (5, 30); a line end aimed at y = 12 landed at y = 10; hole centres aimed at x = 17 / 43 and y = 36 landed at 15 / 45 and 35. Nothing on screen says the number moved and the status bar does not read back the snapped coordinate. On a phone you cannot tell 30 from 32 until after the fact.
+12. ENTER DOES NOT COMMIT A DIALOG FIELD. In the Extrude dialog, Enter inside the Distance field did nothing: the dialog stayed open with the typed value and you must click OK. Inventor applies on Enter. Cost two tries.
+13. THE HOLE DIALOG'S OWN HELPER TEXT NEVER UPDATES. Clicking a face in the 3D view updates the status bar but not the text inside the dialog box.
+
+## D. Not what an Inventor user means by the word
+
+14. RIB ONLY MAKES A CONSTANT-HEIGHT RECTANGULAR WALL along one straight line. Inventor's Rib extrudes the sketched profile, so a triangle gives the classic tapered gusset; here a gusset is impossible without a second Extrude on a vertical plane. The dialog is honest about it ("Builds a thin wall along one straight line"), but the name is not what an Inventor user expects.
+15. TREE NAMES CLIP MID-WORD at the pane edge: "Fillet4 (4 mm, 2 picked edges of t", "Rib3 6 mm wide wall, 20 mm high" cut off, with no ellipsis and no wrap. Cosmetic, same pane as item 7.
+16. MASS IS NOT COMPUTED because no material is set. Honest as it stands ("No material set (mass is not computed)", "No default density is assumed"). Mina will want a material picker with steel at 7.85 g/cm3 before a factory sees this.
+
+## Withdrawn after checking the handler
+Finish Sketch looked unreachable at 1280 px (#ribbon scrollWidth 3660 > clientWidth 1280, #finish at x = 3188), but main.ts ~2023 adds edge scroll arrows (#ribL / #ribR) when the ribbon overflows and #ribR is visible at the right edge. A real affordance, so not a friction. Recorded so the check is on the record.
+
+## Notes on tooling that shaped the log
+The wheel does not reach the app through puppeteer's mouse.wheel; zoom needs a real CDP mouseWheel event. The camera zoom floor is s = 1, which is why a fresh sketch looks tiny.
+
+## Added after the five fixes started
+17. CANCELLING A FEATURE DIALOG SAYS NOTHING. #mcancel (src/main.ts:1638) closes the dialog and clears the picking state without touching the status bar, so the last message on screen is whatever was there before ("Opened: 5 feature(s)."). There is already a helper for the right words, cancelText() in src/dialog-cancel.ts, used for the Escape path but not for the button. Cancel is a refusal, and a refusal has to say so. Fixing with fix 5.
+
+## Fixed and proven live (fix 3a)
+The dimension that would tear is now refused: "Dimension refused: it would pull the profile apart at 1 point where two shapes meet, leaving a gap. Nothing changed." Proven live on a 60 x 40 rectangle with an R6 fillet at one corner (four lines plus one arc, five joints): dimensioning the bottom line 54 -> 64 left the sketch byte-identical, no Undo needed. False positives checked on the same guard: a no-op dimension (54 -> 54) went through, an open line 20 -> 30 went through, and a plain four-line rectangle 60 -> 64 went through with the neighbour following. Shortening a filleted line (54 -> 40) is refused too, which is right: it tears the same corner.
+
+## Why the arc does not simply "follow" (measured, 3b)
+I tried to fix the filleted-corner tear by re-fitting the arc at the new corner with the same radius. It cannot work, and here is the measurement that shows why. After the R6 fillet the sketch is: bottom line (0,0)-(54,0), vertical line (60,6)-(60,40), arc (54,0)-(60,6). Dimensioning the bottom line to 64 moves its end to (64,0). The corner where the two lines cross is still (60,0), so a re-fit produces the same tangent points (54,0) and (60,6) - the arc is unchanged - and the bottom line now overshoots the corner by 4 mm. The profile is broken because the change has nowhere to go: the vertical line is a separate shape with no relation tying it to the corner.
+So the missing piece is not arc tangency, it is a relation layer: a coincidence recorded when a line is drawn to another shape's end, and a loop that carries a dimension change around the corner (the vertical line sliding to x = 64). That is the auto-constrain job, and it is a separate piece of work from the refusal, which already protects the profile.
+
+
+## Fix 4 - long names in the model browser (pushed 5deafd3, icon fix f07d28f)
+Names end with an ellipsis instead of a mid-word cut, and the whole name is on the row's title. Measured in the open bracket part: the Fillet4 row is 188 px wide with 249 px of text ("Fillet4 (4 mm, 2 picked edge..."), Rib3 188/222, the Sketches row 187/202. The ellipsis sits on a character boundary, so no glyph is cut in half.
+A hover title alone would not help on a phone, so the browser menu (long-press a row, or right-click) now repeats the row's whole name at the top. Verified on a 390x844 touch viewport with a real touch long-press: the menu header read "Fillet4 (4 mm, 2 picked edges of the part)" while the row behind it read "Fillet4 (4 mm, 2 picked ed...".
+New module src/tree-names.ts (TREE_NAME_CSS, titleOf, nameTreeRows, installTreeNames) + src/tree-names.test.ts (9 assertions); src/tree-menu.ts gained the menu header.
+
+## Fix 5 - the status bar (pushed c0c964e, then f07d28f)
+A command click now speaks for itself instead of leaving the previous message on screen. Three ribbon commands in a row, no canvas click between: "Hole dialog open...", "Fillet dialog open...", "Chamfer dialog open...". Cancel, which used to say nothing at all: "Chamfer cancelled. Nothing was added. The model is unchanged." Sketch tools in a row: "Line tool selected.", "Circle tool selected.", "Dimension tool selected.", "Pin R tool selected.", "Tangent (circle) tool selected."
+New module src/status-msg.ts + src/status-msg.test.ts (19 assertions). One trap worth recording: the tool's name must be read from the button's own text nodes and never from textContent, because the Dimension icon carries a "4.0" and the radius icon an "R" inside their <svg>; a textContent read put "4.0" in front of the message, and a prefix trim only hid it until the next icon changes shape. Excluding <svg> by construction is what holds.
+
+
+## 3b step 1 - the draw-time fillet join (pushed 0c2302a), and the radius guard (9e0cdc4)
+A line-line fillet used to be joined by position only, so the next dimension that moved a line tore the profile and the dimension was refused. Now the fillet stores two "arc end on a line end" relations at draw time (new module src/fillet-join.ts, 16 assertions). Measured live: four lines 0,0 -> 60,0 -> 60,40 -> 0,40 -> 0,0; Fillet R6 at (60,0) gives Line 1 54.00, Line 2 34.00 and an arc with 2 stored relations; Dimension on the bottom line 54 -> 64 is ACCEPTED and the arc's start moves with the line end from (54,0) to (64,0).
+What that exposed: the radius does NOT survive. The arc's other end stayed at (60,6) and its mid point did not move, so the radius went from R6 to R3.622 and the corner stopped being tangent - an accepted dimension producing a quietly wrong corner, the worst class in this project. So a guard went in with it (changedArcRadii): a dimension that would move any arc's radius by more than a micron is refused, names both radii, and changes nothing. Live: "Dimension refused: it would change a fillet arc from R6 to R3.622 mm, and holding the radius through a change is not built yet. Nothing changed." with the Properties panel byte-identical before and after. The arc the user is deliberately dimensioning is skipped, so typing a radius on an arc still works.
+Next piece: hold R6 through the change. The cause is measured: the solver moves the filleted end of the dimensioned line rather than its far end, so the arc ends move while the mid point stays.
