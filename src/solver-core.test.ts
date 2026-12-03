@@ -66,3 +66,16 @@ const P = (x: number, y: number) => ({ x, y });
   const l2: L = { a: P(0, 5), b: P(10, 5) };
   solveLines(w, [l, l2], [{ k: 'h', l }, { k: 'h', l: l2 }, { k: 'par', l, m: l2 }]); near(m.lastRedundant, 1, 0, 'parallel on two horizontals: 1 redundant');
 }
+
+// Point to point distance: a chosen end of one line to a chosen end of another
+{ const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(20, 0), b: P(30, 0) };
+  solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'pdist', l: a, m: b, v: 25, ea: 1, eb: 0 }]);
+  near(Math.hypot(b.a.x - a.b.x, b.a.y - a.b.y), 25, 1e-6, 'point to point distance 25 from end b to end a');
+  near(a.b.x, 10, 1e-9, 'the fixed line did not move'); }
+{ const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(20, 0), b: P(30, 0) };
+  solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'pdist', l: a, m: b, v: 40, ea: 0, eb: 1 }]);
+  near(Math.hypot(b.b.x - a.a.x, b.b.y - a.a.y), 40, 1e-6, 'ea and eb choose the ends, not which end is nearest'); }
+{ const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(15, 0), b: P(20, 0) }; let t = false;
+  try { solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'fix', l: b }, { k: 'pdist', l: a, m: b, v: 50, ea: 1, eb: 0 }]); } catch { t = true; }
+  if (!t) { console.error('FAIL point to point distance conflict not reported'); process.exit(1); }
+  console.log('ok point to point distance that two fixed lines cannot meet is refused'); }
