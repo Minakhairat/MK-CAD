@@ -4,6 +4,17 @@
  * command speaks for itself: the tool that was picked, or the dialog that was cancelled.
  */
 
+/** The name a tool button shows. The glyph text inside the button's icon is not part of it: the
+ *  Dimension icon carries "4.0" and the radius icon an "R", and those must never reach the message. */
+export function labelOf(parts: { tag: string; nodeType: number; text: string | null }[]): string {
+  return parts
+    .filter((p) => (p.nodeType === 3 ? true : p.tag.toLowerCase() !== 'svg'))
+    .map((p) => p.text ?? '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The message a sketch tool leaves: its own name, and its tooltip when the button has one. */
 export function toolMessage(label: string, title: string | null | undefined): string {
   const name = (label ?? '').replace(/\s+/g, ' ').trim();
