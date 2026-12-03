@@ -495,6 +495,14 @@ const rbBB = (rb1[0] as any).boundingBox.bounds as number[][];
 if (!(Math.abs(rbBB[1][2] - 20) < 1e-6 && Math.abs(rbBB[0][2]) < 1e-6)) { console.error('FAIL the rib should rise to z 20', JSON.stringify(rbBB)); process.exit(1); } console.log('ok the rib rises from z 0 to z 20');
 const rb2 = ribB({ rw: 8 });
 near(V(rb2), 12000 + 40 * 8 * 10, 0.01, 'doubling the width doubles the part of the wall above the plate');
+// A rib drawn on a sketch plane that sits on the plate's top face (offset 10) rises from that plane.
+const ribOff = buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 20, 15)], depth: 20, rw: 6, off: 10 }]);
+near(ribOff.length, 1, 0, 'a rib on the top face fuses into the part and leaves one body');
+near(V(ribOff), 14400, 0.01, '20 x 6 mm at 20 mm above the sketch plane adds 2400 mm3, not 1440');
+const rbOffBB = (ribOff[0] as any).boundingBox.bounds as number[][];
+if (!(Math.abs(rbOffBB[1][2] - 30) < 1e-6 && Math.abs(rbOffBB[0][2]) < 1e-6)) { console.error('FAIL the rib on the top face should rise from z 10 to z 30', JSON.stringify(rbOffBB)); process.exit(1); } console.log('ok the rib rises from z 10 to z 30');
+const ribNoOff = buildBodies(R, [plate, { kind: 'rib', sketch: [lineE(0, 15, 20, 15)], depth: 20, rw: 6 }]);
+near(V(ribNoOff), 12000 + 20 * 6 * 10, 0.01, 'without the offset the same rib still only adds the part above the plate, 1200 mm3');
 const ribRej = (extra: Partial<Spec>, re: RegExp, m: string, list: Spec[] = [plate]) => { let hit = false; try { buildBodies(R, [...list, { kind: 'rib', sketch: [lineE(0, 15, 40, 15)], depth: 20, rw: 4, ...extra }]); } catch (e) { hit = re.test((e as Error).message); } if (!hit) { console.error('FAIL ' + m); process.exit(1); } console.log('ok ' + m); };
 ribRej({ rw: 0 }, /width must be greater than 0/, 'a rib with no width is rejected');
 ribRej({ depth: 0 }, /height must be greater than 0/, 'a rib with no height is rejected');
