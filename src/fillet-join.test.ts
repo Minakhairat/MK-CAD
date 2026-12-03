@@ -1,5 +1,5 @@
 // A drawn fillet stores the two relations that keep it joined to the lines it trimmed.
-import { filletJoins } from './fillet-join';
+import { filletJoins, changedArcRadii } from './fillet-join';
 import { filletCorner } from './geometry';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
@@ -31,6 +31,18 @@ eq(filletJoins({ a: { x: 54.001, y: 0 }, b: { x: 60, y: 6 } }, [bottomCut]), [nu
 const top = { a: { x: 0, y: 40 }, b: { x: 60, y: 40 } };
 const g = filletCorner({ x: 60, y: 40 }, { x: 0, y: 40 }, { x: 60, y: 0 }, 6);
 eq(filletJoins(g.arc, [{ a: { x: 0, y: 40 }, b: { x: 54, y: 40 } }, { a: { x: 60, y: 0 }, b: { x: 60, y: 34 } }]), [1, 3], 'the top-right corner joins the same way (the arc end lands on that line end)');
+
+// A change that keeps the radius is fine; one that would alter it must be caught, not applied quietly.
+const arcR6 = { t: 'arc', a: { x: 54, y: 0 }, b: { x: 60, y: 6 }, m: { x: 58.242641, y: 1.757359 } };
+const movedEnd = { t: 'arc', a: { x: 64, y: 0 }, b: { x: 60, y: 6 }, m: { x: 58.242641, y: 1.757359 } };
+const sameArc = { t: 'arc', a: { x: 54, y: 0 }, b: { x: 60, y: 6 }, m: { x: 58.242641, y: 1.757359 } };
+eq(changedArcRadii([arcR6], [sameArc]).length, 0, 'an unchanged arc is not reported');
+const ch = changedArcRadii([arcR6], [movedEnd]);
+eq(ch.length, 1, 'moving one end without the mid point changes the radius and is reported');
+ok(Math.abs(ch[0].was - 6) < 1e-3, 'the radius it was drawn with is reported', `was=${ch[0].was}`);
+ok(Math.abs(ch[0].now - 6) > 1e-3, 'and the radius it would become', `now=${ch[0].now}`);
+eq(changedArcRadii([arcR6], [movedEnd], [movedEnd]).length, 0, 'an arc the user is dimensioning on purpose is left alone');
+eq(changedArcRadii([{ t: 'line', a: { x: 0, y: 0 }, b: { x: 1, y: 0 } }], [{ t: 'line', a: { x: 0, y: 0 }, b: { x: 2, y: 0 } }]).length, 0, 'lines are not arcs');
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} fillet-join test(s) FAILED`); process.exit(1); }
