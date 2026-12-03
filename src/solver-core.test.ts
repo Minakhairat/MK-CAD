@@ -29,6 +29,19 @@ const P = (x: number, y: number) => ({ x, y });
   near(a.b.y, 0, 1e-9, 'collinear: fixed line stays'); near(b.a.y, 0, 1e-6, 'collinear: second line start on the line'); near(b.b.y, 0, 1e-6, 'collinear: second line end on the line'); near(b.a.x, 12, 1e-6, 'collinear: start keeps its x'); }
 { const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(12, 3), b: P(20, 5) }; solveLines(w, [a, b], [{ k: 'col', l: a, m: b }]);
   const cr = (p: { x: number; y: number }, q: { x: number; y: number }, r: { x: number; y: number }) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); near(cr(a.a, a.b, b.a), 0, 1e-6, 'collinear free: start on the line through a'); near(cr(a.a, a.b, b.b), 0, 1e-6, 'collinear free: end on the line through a'); }
+
+// Angle: a driving angle turns one line to the given angle from another, measured in degrees here and radians in the solver
+{ const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(0, 0), b: P(5, 5) };
+  solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'ang', l: a, m: b, v: 60 }]);
+  const d1 = [a.b.x - a.a.x, a.b.y - a.a.y], d2 = [b.b.x - b.a.x, b.b.y - b.a.y];
+  const deg = (Math.atan2(Math.abs(d1[0] * d2[1] - d1[1] * d2[0]), d1[0] * d2[0] + d1[1] * d2[1]) * 180) / Math.PI;
+  near(deg, 60, 1e-4, 'driving angle 60 degrees between two lines'); near(a.b.y, 0, 1e-9, 'the fixed line did not move'); }
+{ const a: L = { a: P(0, 0), b: P(10, 0) }, b: L = { a: P(0, 0), b: P(5, 5) };
+  solveLines(w, [a, b], [{ k: 'fix', l: a }, { k: 'ang', l: a, m: b, v: 120 }]);
+  const d1 = [a.b.x - a.a.x, a.b.y - a.a.y], d2 = [b.b.x - b.a.x, b.b.y - b.a.y];
+  const deg = (Math.atan2(Math.abs(d1[0] * d2[1] - d1[1] * d2[0]), d1[0] * d2[0] + d1[1] * d2[1]) * 180) / Math.PI;
+  near(deg, 120, 1e-4, 'an obtuse angle is held at 120, not folded to its supplement'); }
+
 // degrees of freedom of the line end points (hand: 4 free points = 8; Fix removes the 4 of one line; Horizontal 1; Length 1; Collinear 2)
 { const mk = () => ({ a: { a: P(0, 0), b: P(10, 0) } as L, b: { a: P(12, 3), b: P(20, 5) } as L });
   let { a, b } = mk(); near(solveLines(w, [a, b], []), 8, 0, 'dof: two free lines = 8');
