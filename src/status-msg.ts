@@ -46,7 +46,7 @@ export const saveSketchNotPacked = (): string => 'Saved part.cadlite.json, but t
 /** Appended to the "Opened:" line when a reload left an unfinished sketch in the document. */
 export const keptSketchNote = (): string => ' An unfinished sketch is kept: continue it with Start 2D Sketch.';
 /** What the tree calls the sketch that is drawn but not yet used by a feature. */
-export const pendingSketchLabel = (hasSrc: boolean): string => (hasSrc ? 'Unfinished sketch (kept with its dimensions)' : 'Sketch (not used yet)');
+export const pendingSketchLabel = (hasSrc: boolean): string => (hasSrc ? 'Unfinished sketch (kept from last time)' : 'Sketch (not used yet)');
 
 /** What Save says. Save must never report a clean save while the sketch's dimensions and constraints were left out:
  *  the file would hold the shapes only, and the user would find out later. */
