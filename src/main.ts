@@ -9,6 +9,9 @@ import { installTreeNames } from './tree-names';
 import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
 import { filletJoins, changedArcRadii } from './fillet-join';
 import { dimMovingEnd } from './dim-end';
+import { isRefDim, drivingDims, heldByDrivingDim } from './dim-ref';
+import { dimValue, dimName, primaryDims, dimAnchor, dimText, DimW } from './dim-label';
+import { boxTop } from './dim-box';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -46,7 +49,7 @@ let conEnd: { l: Extract<Entity, { t: 'line' | 'arc' }>; e: number } | null = nu
 const MATS: [string, number, string][] = [['Generic (placeholder, not a real material)', 1.0, 'placeholder'], ['Aluminum 6061 (typical)', 2.70, 'MatWeb, AA typical value'], ['Steel AISI 1018', 7.87, 'MatWeb AISI 1018'], ['Stainless steel 304', 8.00, 'MatWeb UNS S30400'], ['Gray cast iron (typical)', 7.15, 'MatWeb, typical for gray cast iron; varies by class'], ['Copper (pure)', 8.96, 'Royal Society of Chemistry, element data'], ['Brass C26000', 8.53, 'MatWeb, cartridge brass UNS C26000'], ['Titanium Ti-6Al-4V', 4.43, 'ASM data sheet via MatWeb, annealed'], ['Gold (pure)', 19.32, 'NIST Star composition data'], ['Nylon 6 (average of grades)', 1.13, 'LookPolymers average of 526 grades; fillers change it']]; // g/cm3. Reference values for one specific alloy/grade each; real parts vary with alloy, temper, moisture and supplier. Check your own material data.
 const matName = () => MATS[matIdx][0];
 let filPt: P | null = null; let filR = 2; let chmPt: P | null = null; let chmStage = 0; let chmV1 = 0;
-type Dim = { e: Entity; w: 'len' | 'dia' | 'rad' | 'w' | 'h'; pos: P; x?: string; v?: number };
+type Dim = { e: Entity; w: DimW; pos: P; x?: string; v?: number; ref?: true };
 let dims: Dim[] = []; let params: Param[] = []; let gparams: Param[] = []; // model parameters: copied into each NEW sketch (not live-linked)
 let dimTarget: { e: Entity; w: Dim['w']; pos: P } | null = null;
 let segPts: P[] = []; // line chain start / arc clicks in progress
@@ -157,7 +160,7 @@ function applyPointRels0() {
     else { const ci = tg as unknown as { c: P; r: number }; const dx = pe.p.x - ci.c.x, dy = pe.p.y - ci.c.y, d = Math.hypot(dx, dy); if (d > 1e-9) pe.p = { x: ci.c.x + dx / d * ci.r, y: ci.c.y + dy / d * ci.r }; } } }
 const PT_KINDS = ['pcoin', 'pcol', 'pcoc', 'pcoa'];
 /** Typed line lengths as solver constraints: the solve and the DOF tally both count them, so a dimensioned line cannot silently lose its length and the DOF readout stays true. */
-function dimLenCons(all: Con[]): Con[] { return dims.filter((d) => d.e.t === 'line' && (d.w as string) === 'len' && typeof d.v === 'number' && d.v > 0 && !all.some((c) => c.k === 'len' && (c.l as unknown) === d.e)).map((d) => ({ k: 'len' as const, l: d.e as unknown as L, v: d.v as number })); }
+function dimLenCons(all: Con[]): Con[] { return drivingDims(dims).filter((d) => d.e.t === 'line' && (d.w as string) === 'len' && typeof d.v === 'number' && d.v > 0 && !all.some((c) => c.k === 'len' && (c.l as unknown) === d.e)).map((d) => ({ k: 'len' as const, l: d.e as unknown as L, v: d.v as number })); }
 async function solveAll(lines: L[], all: Con[]): Promise<void> { await solveAll0(lines, all); applyArcRels(); applyPointRels(); }
 async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   const lineCons = all.filter((c) => LINE_KINDS.includes(c.k));
@@ -168,7 +171,7 @@ async function solveAll0(lines: L[], all: Con[]): Promise<void> {
   const cc = all.filter((c) => !LINE_KINDS.includes(c.k) && (c.k as string) !== 'tanla' && (c.k as string) !== 'aconc' && (c.k as string) !== 'aeqr' && (c.k as string) !== 'aend' && !PT_KINDS.includes(c.k as string));
   const circles = sketch.filter((e) => e.t === 'circle') as unknown as { c: P; r: number }[];
   // A typed radius is fixed for the solver, so tangency moves the circle.
-  const dimRads = dims.filter((d) => d.e.t === 'circle' && ((d.w as string) === 'rad' || (d.w as string) === 'dia')).map((d) => ({ k: 'rad' as const, c: d.e as never, v: (d.v ?? 0) / 2 }));
+  const dimRads = drivingDims(dims).filter((d) => d.e.t === 'circle' && ((d.w as string) === 'rad' || (d.w as string) === 'dia')).map((d) => ({ k: 'rad' as const, c: d.e as never, v: (d.v ?? 0) / 2 }));
   if (!cc.length && !dimRads.length) return;
   await solveCircleSketch(lines, circles, [...cc.map((c) => ({ k: c.k as 'tanlc' | 'tancc' | 'conc' | 'eqr' | 'rad', ...(c.v !== undefined ? { v: c.v } : {}), c: (c.k === 'tanlc' ? c.l : c.l) as never, ...(c.k === 'tanlc' ? { l: c.m } : c.m ? { d: c.m as never } : {}) })), ...dimRads] as never, tangentHolds(circles) as never);
 }
@@ -193,13 +196,6 @@ function dimHit(p: P): { e: Entity; w: Dim['w'] } | null {
     else if (e.t === 'rect') { const o = outline(e); for (let i = 0; i < 4; i++) { const d = dseg(p, o[i], o[(i + 1) % 4]); if (d < bd) { bd = d; best = { e, w: i % 2 === 0 ? 'w' : 'h' }; } } }
   }
   return best;
-}
-function dimValue(e: Entity, w: Dim['w']): number {
-  if (e.t === 'line') return Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y);
-  if (e.t === 'circle') return e.r * 2;
-  if (e.t === 'arc') return circle3(e.a, e.b, e.m)?.r ?? 0;
-  if (e.t === 'rect') return w === 'w' ? Math.abs(e.b.x - e.a.x) : Math.abs(e.b.y - e.a.y);
-  return 0;
 }
 function dimApply(e: Entity, w: Dim['w'], v: number) {
   if (!(v > 0)) throw new Error('Dimension must be greater than 0.');
@@ -233,22 +229,13 @@ function dimApply(e: Entity, w: Dim['w'], v: number) {
     const dx = e.m.x - c2.x, dy = e.m.y - c2.y, dl = Math.hypot(dx, dy) || 1; e.m = { x: c2.x + (dx / dl) * v, y: c2.y + (dy / dl) * v };
   }
 }
-const dimText = (d: Dim) => { const v = dimValue(d.e, d.w); return (d.w === 'dia' ? '\u00D8' : d.w === 'rad' ? 'R' : '') + (+v.toFixed(3)) + (d.x ? ' = ' + d.x : ''); };
 // ---------- Inventor-style typed dimensions: draw a shape, then type the number ----------
+const fitDimBox = (b: HTMLElement) => requestAnimationFrame(() => { const par = b.offsetParent as HTMLElement | null; b.style.top = boxTop(parseFloat(b.style.top) || 0, b.getBoundingClientRect().height, par ? par.clientHeight : innerHeight) + 'px'; });
 let dimChain: Array<{ e: Entity; w: Dim['w'] }> = [];
-const dimName = (w: Dim['w']) => (w === 'len' ? 'Length' : w === 'dia' ? 'Diameter' : w === 'rad' ? 'Radius' : w === 'w' ? 'Width' : 'Height');
-const primaryDims = (e: Entity): Dim['w'][] => (e.t === 'line' ? ['len'] : e.t === 'circle' ? ['dia'] : e.t === 'arc' ? ['rad'] : e.t === 'rect' ? ['w', 'h'] : []);
-const dimAnchor = (e: Entity, w: Dim['w']): P => {
-  if (e.t === 'line') return { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
-  if (e.t === 'circle') return { x: e.c.x + e.r, y: e.c.y };
-  if (e.t === 'arc') return { x: e.m.x, y: e.m.y };
-  if (e.t === 'rect') return w === 'w' ? { x: (e.a.x + e.b.x) / 2, y: Math.max(e.a.y, e.b.y) } : { x: Math.max(e.a.x, e.b.x), y: (e.a.y + e.b.y) / 2 };
-  return { x: 0, y: 0 };
-};
 /** Open the value box on one dimension. seed keeps what the user has already typed. */
 function openDimBox(e: Entity, w: Dim['w'], pos: P, seed?: string) {
-  dimTarget = { e, w, pos }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
-  box.style.display = 'flex';
+  dimTarget = { e, w, pos }; const ex = dims.find((d) => d.e === e && d.w === w); $<HTMLInputElement>('dimref').checked = !!ex && isRefDim(ex); const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
+  box.style.display = 'flex'; fitDimBox(box);
   box.style.left = Math.max(4, Math.min(s.x / devicePixelRatio + 10, gr.width - 180)) + 'px';
   box.style.top = Math.max(4, Math.min(s.y / devicePixelRatio - 26, gr.height - 44)) + 'px';
   const inp = $<HTMLInputElement>('dimin'); inp.value = seed ?? String(+dimValue(e, w).toFixed(3));
@@ -469,7 +456,7 @@ sk.addEventListener('pointerdown', (e) => {
       const lnsC = sketch.filter((e) => e.t === 'line' && (at(e.a) || at(e.b)));
       if (arcsHere.length + lnsC.length !== 2) { msg('Chamfer: exactly two curves (line or arc) must meet at that corner.'); return; }
       if (arcsHere.some((q) => usedByCon(q)) || lnsC.some((q) => usedByCon(q))) { msg('Chamfer: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
-      chmPt = best; chmStage = 0; filPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+      chmPt = best; chmStage = 0; filPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
       const inp = $<HTMLInputElement>('dimin'); inp.value = '2'; msg('Chamfer distance (mm): straight distance from the corner to each trim point. Type it, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
     }
     if (!isCh && arcsHere.length) {
@@ -477,17 +464,17 @@ sk.addEventListener('pointerdown', (e) => {
       const arcArc = arcsHere.length === 2 && lns.length === 0;
       if (!arcArc && (arcsHere.length !== 1 || lns.length !== 1)) { msg('Fillet: a corner needs exactly one line and one arc, or exactly two arcs, meeting there.'); return; }
       if (arcsHere.some((q) => usedByCon(q)) || lns.some((q) => usedByCon(q))) { msg('Fillet: a line or arc with constraints or dimensions is refused (it would break them).'); return; }
-      filPt = best; chmPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px'; return;
+      filPt = best; chmPt = null; dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px'; return;
     }
     const n = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6)).length;
     if (n !== 2) { msg(n < 2 ? nm + ': that point is not a corner of two lines.' : nm + ': more than two lines meet there.'); return; }
     if (isCh) { const cl = sketch.filter((e) => e.t === 'line' && [e.a, e.b].some((q) => Math.hypot(q.x - best!.x, q.y - best!.y) < 1e-6)); if (cl.some((l) => usedByCon(l))) { msg('Chamfer: lines with constraints or dimensions are refused (it would break them).'); return; } }
-    if (isCh) { chmPt = best; chmStage = 0; filPt = null; } else { filPt = best; chmPt = null; } dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+    if (isCh) { chmPt = best; chmStage = 0; filPt = null; } else { filPt = best; chmPt = null; } dimTarget = null; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
     const inp = $<HTMLInputElement>('dimin'); inp.value = isCh ? '2' : String(filR); msg(isCh ? (tool === 'sch1' ? 'Chamfer distance (mm, both sides): type the value, then OK or Enter.' : 'Chamfer distance 1 (mm, along the first line of the corner): type it, then OK or Enter.') : 'Fillet radius (mm): type the value, then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
   }
   if (tool === 'dim') {
     const h = dimHit(p); if (!h) { msg('Dimension: click a line, circle, arc or rectangle edge.'); return; }
-    dimTarget = { e: h.e, w: h.w, pos: p }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+    dimTarget = { e: h.e, w: h.w, pos: p }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
     const inp = $<HTMLInputElement>('dimin'); inp.value = String(+dimValue(h.e, h.w).toFixed(3)); setTimeout(() => { inp.focus(); inp.select(); }, 0); return;
   }
   if (tool === 'point') { sketch.push({ t: 'point', p: { x: p.x, y: p.y } } as unknown as Entity); ck(); props(); draw(); msg(`Point at X ${p.x} Y ${p.y} mm. It is a marker only and is not part of the profile.`); return; }
@@ -560,7 +547,7 @@ sk.addEventListener('pointerdown', (e) => {
   if (tool === 'rpoly' || tool === 'cpoly') {
     segPts.push(p);
     if (segPts.length === 2) { const [c, v] = segPts; segPts = []; if (Math.hypot(v.x - c.x, v.y - c.y) < 1e-9) { msg('Polygon: the vertex must differ from the centre.'); draw(); return; }
-      regPts = { c, v, circ: tool === 'cpoly' }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
+      regPts = { c, v, circ: tool === 'cpoly' }; const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(e.clientX - gr.left + 10, gr.width - 285) + 'px'; box.style.top = e.clientY - gr.top + 10 + 'px';
       const inp = $<HTMLInputElement>('dimin'); inp.value = String(regN); msg('Polygon sides: type the number (3 to 100), then OK or Enter.'); setTimeout(() => { inp.focus(); inp.select(); }, 0); }
     hover = p; draw(); return;
   }
@@ -721,14 +708,14 @@ const commitChamfer = () => {
 
 /** A dimension is broken when the geometry no longer has the value it was set to (its expression result, or the number it was given). */
 function brokenDim(d: Dim, vals: Record<string, number>): { want: number; got: number } | null {
-  if (!sketch.includes(d.e)) return null; const want = d.x ? evalExpr(d.x, vals) : d.v; if (want === undefined) return null;
+  if (isRefDim(d) || !sketch.includes(d.e)) return null; const want = d.x ? evalExpr(d.x, vals) : d.v; if (want === undefined) return null;
   const got = dimValue(d.e, d.w); return Math.abs(got - want) > 1e-6 * Math.max(1, Math.abs(want)) ? { want, got } : null;
 }
 /** Re-evaluate every dimension that keeps an expression and apply it. All or nothing: on any failure the sketch is restored. */
 function reapplyExprDims(): void {
   const vals = resolveParams(params); const before = JSON.stringify(snapshotSrc());
   try {
-    for (const d of dims) { if (!d.x || !sketch.includes(d.e)) continue; const v = evalExpr(d.x, vals); dimApply(d.e, d.w, v); d.v = v;
+    for (const d of dims) { if (isRefDim(d) || !d.x || !sketch.includes(d.e)) continue; const v = evalExpr(d.x, vals); dimApply(d.e, d.w, v); d.v = v;
       if (d.e.t === 'line') { const ln = d.e as unknown as L; const lc = cons.find((c) => c.k === 'len' && c.l === ln); if (lc) lc.v = v; } }
     applyArcRels(); applyPointRels();
     for (const d of dims) { const b = brokenDim(d, vals); if (b) throw new Error(`The dimension ${d.x ?? +b.want.toFixed(4)} cannot be kept: dimensions that share end points disturb each other here (wanted ${+b.want.toFixed(4)}, got ${+b.got.toFixed(4)}).`); }
@@ -766,6 +753,12 @@ const commitDim = async () => {
   if (regPts) { commitRegular(); return; }
   if (filPt) { commitFillet(); return; }
   if (!dimTarget) return; const inp = $<HTMLInputElement>('dimin'); const t = dimTarget;
+  if ($<HTMLInputElement>('dimref').checked) { // a reference dimension reads the shape and changes nothing
+    const ex0 = dims.find((d) => d.e === t.e && d.w === t.w);
+    if (ex0) { ex0.ref = true; delete ex0.x; } else dims.push({ e: t.e, w: t.w, pos: t.pos, ref: true });
+    dimTarget = null; $('dimbox').style.display = 'none'; ck(); props(); draw();
+    msg(`Reference dimension ${dimText({ e: t.e, w: t.w, pos: t.pos, ref: true })}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return; }
+
   let val: number; try { val = evalExpr(inp.value, resolveParams(params)); } catch (er0) { msg((er0 as Error).message); return; }
   const xt = /^\s*[-+]?(\d+\.?\d*|\.\d+)\s*$/.test(inp.value) ? undefined : inp.value.trim();
   ck(); const snapBefore = JSON.stringify(fullSnap()); const hl0 = hist.length; let conflict = false;
@@ -779,7 +772,7 @@ const commitDim = async () => {
       if (rad.length) { conflict = true; throw new Error(`Dimension refused: it would change a fillet arc from R${+rad[0].was.toFixed(3)} to R${+rad[0].now.toFixed(3)} mm, so the fillet would not keep its radius. Nothing changed.`); } }
     { const tear = tornBy(JSON.parse(snapBefore), sketch as unknown as Array<Record<string, unknown>>); if (tear) { conflict = true; throw new Error(tear); } }
     if (!cons.some((c) => c.k !== 'len')) { const vals0 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals0); if (b) { conflict = true; throw new Error(`Dimension refused: it would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}) because they share end points. Nothing changed.`); } } }
-    if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg('Dimension refused: ' + (er as Error).message + ' Nothing changed.'); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; if (xt) ex.x = xt; else delete ex.x; } }
+    if (t.e.t === 'line' && cons.some((c) => c.k !== 'len')) { const ln = t.e; cons = cons.filter((c) => !(c.k === 'len' && c.l === ln)); const lc: Con = { k: 'len', l: ln, v: val }; cons.push(lc); solveAll(sketch.filter((e) => e.t === 'line') as L[], cons).then(() => { const vals1 = resolveParams(params); for (const d of dims) { if (d.e === t.e && d.w === t.w) continue; const b = brokenDim(d, vals1); if (b) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg(`Dimension refused: the solver would change another dimension (${d.x ?? +b.want.toFixed(4)} would become ${+b.got.toFixed(4)}). Nothing changed.`); return; } } props(); draw(); }).catch((er) => { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); msg('Dimension refused: ' + (er as Error).message + ' Nothing changed.'); }); } { const ex = dims.find((d) => d.e === t.e && d.w === t.w); if (!ex) dims.push({ e: t.e, w: t.w, pos: t.pos, v: val, ...(xt ? { x: xt } : {}) }); else { ex.v = val; delete ex.ref; if (xt) ex.x = xt; else delete ex.x; } }
   if (t.e.t === 'circle' && cons.some((c) => ['tanlc', 'tancc', 'conc', 'eqr'].includes(c.k as string))) { try { await solveAll(sketch.filter((e) => e.t === 'line') as L[], cons); ck(); } catch { /* the dimension is kept even if the re-solve fails */ } }
   msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
   catch (er) { if (conflict) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); } msg((er as Error).message); return; }
@@ -1081,7 +1074,7 @@ function refreshPats() {
 }
 function fullSnap(): SketchSrc {
   refreshPats(); const ix = (o: unknown) => sketch.indexOf(o as Entity);
-  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
+  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
 }
 function ck() {
   if (restoring || mode !== 'sketch') return;
@@ -1110,7 +1103,7 @@ function pickEnt(p: P, add: boolean): boolean {
   if (!best) { if (!add) selE = []; } else if (add) selE = selE.includes(best) ? selE.filter((x) => x !== best) : [...selE, best]; else selE = [best];
   msg(selE.length ? `${selE.length} shape(s) selected.` : 'Nothing selected.'); draw(); return !!best;
 }
-const usedByCon = (e: Entity) => cons.some((c) => c.l === (e as unknown) || c.m === (e as unknown) || c.n === (e as unknown)) || dims.some((d) => d.e === e);
+const usedByCon = (e: Entity) => cons.some((c) => c.l === (e as unknown) || c.m === (e as unknown) || c.n === (e as unknown)) || heldByDrivingDim(dims, e);
 function toggleConstruction() { if (!selE.length) { msg('Select shapes first (Select tool), then press Construction.'); return; } const to = !selE.every((e) => e.cn); for (const e of selE) { if (to) e.cn = true; else delete e.cn; } ck(); props(); draw(); msg(to ? `${selE.length} shape(s) are now construction (dashed, not part of the profile).` : `${selE.length} shape(s) are normal again.`); }
 const xconEl = document.getElementById('xcon'); if (xconEl) xconEl.onclick = toggleConstruction;
 function deleteSel() { if (!selE.length) { msg('Select shapes first (Select tool).'); return; } const n = selE.length; const hadSrc = selE.some((e) => patRole(e) === 'src'); const freed = cons.filter((c) => PT_KINDS.includes(c.k as string) && selE.includes(c.m as unknown as Entity) && !selE.includes(c.l as unknown as Entity)).length; sketch = sketch.filter((e) => !selE.includes(e)); selE = []; props(); draw(); msg(`Deleted ${n} shape(s).` + (hadSrc ? ' A pattern source was deleted: that pattern is dissolved and its copies are now plain shapes.' : '') + (freed ? ` ${freed} attached Point(s) stay where they are and are no longer attached.` : '')); }
@@ -1180,10 +1173,10 @@ addEventListener('keydown', (e) => {
 function snapshotSrc(): SketchSrc | null {
   if (!sketch.some((e) => e.t === 'line' || e.t === 'arc' || isPt(e) || e.cn) && !cons.length && !dims.length && !pats.length && !params.length) return null;
   refreshPats(); const ix = (o: unknown) => sketch.indexOf(o as Entity);
-  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
+  return { ents: clone(sketch), cons: cons.filter((c) => ix(c.l) >= 0 && (!c.m || ix(c.m) >= 0) && (!c.n || ix(c.n) >= 0)).map((c) => ({ k: c.k, l: ix(c.l), ...(c.m ? { m: ix(c.m) } : {}), ...(c.n ? { n: ix(c.n) } : {}), ...(c.v !== undefined ? { v: c.v } : {}) })), dims: dims.filter((d) => ix(d.e) >= 0).map((d) => ({ e: ix(d.e), w: d.w, pos: { ...d.pos }, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}) })), ...(params.length ? { prm: params.map((q) => ({ ...q })) } : {}), ...(pats.length ? { pats: pats.map((p) => ({ k: p.k, src: p.src.map(ix), cp: p.cp.map((g) => g.map((c) => (c ? ix(c) : -1))), tf: p.tf.map((r) => [...r]) })) } : {}) };
 }
 function restoreSrc(s: SketchSrc) {
-  sketch = clone(s.ents); pats = (s.pats ?? []).map((p: SketchPat) => ({ k: p.k, src: p.src.map((i) => sketch[i]), cp: p.cp.map((g) => g.map((i) => (i >= 0 ? sketch[i] : undefined))), tf: p.tf.map((r) => [...r]) })).filter((p) => p.src.every(Boolean)); dims = s.dims.map((d) => ({ e: sketch[d.e], w: d.w as Dim['w'], pos: d.pos, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}) })); params = (s.prm ?? []).map((q) => ({ ...q }));
+  sketch = clone(s.ents); pats = (s.pats ?? []).map((p: SketchPat) => ({ k: p.k, src: p.src.map((i) => sketch[i]), cp: p.cp.map((g) => g.map((i) => (i >= 0 ? sketch[i] : undefined))), tf: p.tf.map((r) => [...r]) })).filter((p) => p.src.every(Boolean)); dims = s.dims.map((d) => ({ e: sketch[d.e], w: d.w as Dim['w'], pos: d.pos, ...(d.x ? { x: d.x } : {}), ...(d.v !== undefined ? { v: d.v } : {}), ...(d.ref ? { ref: true as const } : {}) })); params = (s.prm ?? []).map((q) => ({ ...q }));
   cons = s.cons.map((c) => ({ k: c.k as Con['k'], l: sketch[c.l] as unknown as L, ...(c.m !== undefined ? { m: sketch[c.m] as unknown as L } : {}), ...(c.n !== undefined ? { n: sketch[c.n] as unknown as L } : {}), ...(c.v !== undefined ? { v: c.v } : {}) }));
   for (const c of cons) { if ((c.k as string) !== 'pcoin') continue; const pe = c.l as unknown as PointE, ln = c.m as unknown as { a: P; b: P }; if (!pe?.p || !ln?.a) continue; const q = (c.v ?? 0) ? ln.b : ln.a; pcoinLast.set(c, { pt: { ...pe.p }, end: { x: q.x, y: q.y } }); }
 }
@@ -1903,6 +1896,7 @@ installTreeNames();
 (window as any).__cad.axes = () => ({ half: axisHalf, dist: camera3.position.distanceTo(controls.target), grid: gridKey, xVisible: axisX.visible && scene.children.includes(axisX), xColor: (axisX.material as THREE.MeshBasicMaterial).color.getHexString() });
 (window as any).__cad.selCount = () => selE.length;
 (window as any).__cad.consNow = () => cons.map((c) => ({ k: c.k, v: c.v }));
+(window as any).__cad.dimsNow = () => dims.map((d) => ({ w: d.w, ref: !!d.ref, v: d.v, x: d.x, label: dimText(d) }));
 setInterval(() => { try { localStorage.setItem('cadlite', serialize()); } catch { /* ignore */ } }, 2000);
 $('save').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([serialize()], { type: 'application/json' })); a.download = 'part.cadlite.json'; a.click(); msg('Saved part.cadlite.json. Your browser puts it in its download location.'); };
 setupSaveAs(document.getElementById('saveas'), serialize, msg);
