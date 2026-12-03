@@ -48,6 +48,14 @@ const floored = shrinkHeights([100], 50, 60);
 ok(floored[0] === 60, 'a section is never cut below the floor', `got=${JSON.stringify(floored)}`);
 eq(JSON.stringify(shrinkHeights([], 100)), '[]', 'a dialog with no sections needs no caps');
 
+
+// The number keypad covers the bottom of a phone screen, so the dialog has to end above it.
+eq(bodyMaxHeight(844, 235, 60, 0, 12, 201), 336, 'phone with the keypad open: the body ends above the keypad');
+eq(bodyMaxHeight(844, 235, 60, 0), 537, 'without the keypad the body may use the whole screen below the title');
+ok(bodyMaxHeight(844, 235, 60, 0, 12, 201) < bodyMaxHeight(844, 235, 60, 0), 'the keypad always takes room away, never adds it');
+eq(bodyMaxHeight(844, 235, 60, 0, 12, 0), 537, 'a reserved height of zero changes nothing');
+eq(bodyMaxHeight(300, 250, 24, 36, 12, 400), 80, 'a keypad taller than the screen still leaves a usable body');
+
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} dialog-fit test(s) FAILED`); process.exit(1); }
 console.log('dialog-fit tests passed');
