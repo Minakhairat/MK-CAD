@@ -12,7 +12,7 @@ import { dimMovingEnd } from './dim-end';
 import { applyDim } from './dim-apply';
 import { conLabel } from './con-label';
 import { packSrc, unpackSrc } from './snap-src';
-import { ppDist, ppAnchor, ppText, endPoint, type Seg } from './dim-pts';
+import { ppDist, ppAnchor, ppText, endPoint, pickEnd, type Seg } from './dim-pts';
 import { isRefDim, drivingDims, heldByDrivingDim } from './dim-ref';
 import { dimValue, dimName, primaryDims, dimAnchor, dimText, DimW } from './dim-label';
 import { angleAnchor, angleArcPoints, angleAtDeg, angleText } from './dim-angle';
@@ -210,7 +210,7 @@ const fitDimBox = (b: HTMLElement) => requestAnimationFrame(() => { const par = 
 let dimChain: Array<{ e: Entity; w: Dim['w'] }> = [];
 /** Open the value box on one dimension. seed keeps what the user has already typed. */
 const closeDimBox = () => { closeDimBox(); };
-const ppPick = (p: P): { l: Extract<Entity, { t: 'line' }>; e: number } | null => { const lim = (7 * devicePixelRatio) / cam.s; let best: { l: Extract<Entity, { t: 'line' }>; e: number } | null = null, bd = lim; for (const en of sketch) { if (en.t !== 'line') continue; for (const e2 of [0, 1]) { const q = endPoint(en, e2); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { l: en, e: e2 }; } } } return best; };
+const ppPick = (p: P): { l: Extract<Entity, { t: 'line' }>; e: number } | null => { const ls = sketch.filter((en) => en.t === 'line') as unknown as Seg[]; const h = pickEnd(p, ls, (7 * devicePixelRatio) / cam.s); return h ? { l: ls[h.i] as unknown as Extract<Entity, { t: 'line' }>, e: h.e } : null; };
 function dimBoxAt(cx: number, cy: number) { const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); box.style.display = 'flex'; fitDimBox(box); box.style.left = Math.min(cx - gr.left + 10, gr.width - 285) + 'px'; box.style.top = cy - gr.top + 10 + 'px'; }
 function openDimBox(e: Entity, w: Dim['w'], pos: P, seed?: string, e2?: Entity, ea?: number, eb?: number) {
   dimTarget = { e, w, pos, ...(e2 ? { e2 } : {}), ...(ea !== undefined ? { ea } : {}), ...(eb !== undefined ? { eb } : {}) }; const ex = dims.find((d) => d.e === e && d.w === w && d.e2 === e2 && d.ea === ea && d.eb === eb); $<HTMLInputElement>('dimref').checked = !!ex && isRefDim(ex); const box = $('dimbox'); const gr = $('gfx').getBoundingClientRect(); const s = toScreen(pos);
@@ -455,7 +455,7 @@ sk.addEventListener('pointerdown', (e) => {
     const pk = ppPick(p);
     if (pk) { const first = dimPt; dimPt = pk;
       if (first && first.l !== pk.l) { const p1 = endPoint(first.l, first.e), p2 = endPoint(pk.l, pk.e); openDimBox(first.l, 'pp', ppAnchor(p1, p2), undefined, pk.l, first.e, pk.e); msg(`Distance between the two points: type it and press Enter, or Escape to keep ${+ppDist(p1, p2).toFixed(3)} mm.`); setTimeout(() => { const i3 = $<HTMLInputElement>('dimin'); i3.focus(); i3.select(); }, 0); return; }
-      msg('Point picked: now click the other point (an end of another line).'); return; }
+      msg('Point picked: click the other point (an end of another line).'); return; }
     const h = dimHit(p); if (!h) { msg('Dimension: click a line, circle, arc or rectangle edge.'); return; }
     const first = dimPair; dimPair = h.e.t === 'line' ? h.e : null;
     if (first && first !== h.e && first.t === 'line' && h.e.t === 'line') {
@@ -741,10 +741,10 @@ const commitDim = async () => {
   if (chmPt) { commitChamfer(); return; }
   if (regPts) { commitRegular(); return; }
   if (filPt) { commitFillet(); return; }
-  if (!dimTarget) return; const inp = $<HTMLInputElement>('dimin'); const t = dimTarget;
-  if (t.w === 'pp' && t.e2) { // a distance between two picked points: the solver holds it through the pdist constraint
+  if (!dimTarget) return; ck(); const inp = $<HTMLInputElement>('dimin'); const t = dimTarget; // record the sketch as it was, so the dimension can be undone
+  if (t.w === 'pp' && t.e2) { // a distance between two picked points, held by the pdist constraint
     const p1 = endPoint(t.e as unknown as Seg, t.ea ?? 0), p2 = endPoint(t.e2 as unknown as Seg, t.eb ?? 0), d0 = ppDist(p1, p2);
-    if ($<HTMLInputElement>('dimref').checked) { const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb); if (exd) exd.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, ref: true, ea: t.ea, eb: t.eb }); closeDimBox(); ck(); props(); draw(); msg(`Reference distance ${ppText(d0, true)}: it reads the sketch and changes nothing, and it follows the shape when the shape changes.`); return; }
+    if ($<HTMLInputElement>('dimref').checked) { const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb); if (exd) exd.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, ref: true, ea: t.ea, eb: t.eb }); closeDimBox(); ck(); props(); draw(); msg(`Reference distance ${ppText(d0, true)}: it reads the sketch and changes nothing.`); return; }
     let dv: number; try { dv = evalExpr(inp.value, resolveParams(params)); } catch (er2) { msg((er2 as Error).message); return; }
     if (!(dv > 0)) { msg('A distance must be more than 0. Nothing changed.'); return; }
     const snapP = JSON.stringify(fullSnap()); const hlP = hist.length;
@@ -800,7 +800,7 @@ const commitDim = async () => {
   if (t.e.t === 'circle' && cons.some((c) => ['tanlc', 'tancc', 'conc', 'eqr'].includes(c.k as string))) { try { await solveAll(sketch.filter((e) => e.t === 'line') as L[], cons); ck(); } catch { /* the dimension is kept even if the re-solve fails */ } }
   msg(`Dimension set: ${dimText({ e: t.e, w: t.w, pos: t.pos })} mm`); props(); }
   catch (er) { if (conflict) { restoreSrc(JSON.parse(snapBefore)); hist.length = Math.min(hist.length, hl0); selE = []; dimTarget = null; $('dimbox').style.display = 'none'; props(); draw(); } msg((er as Error).message); return; }
-  closeDimBox(); draw();
+  closeDimBox(); ck(); draw();
   if (dimChain.length) { const nx = dimChain.shift()!; openDimBox(nx.e, nx.w, dimAnchor(nx.e, nx.w)); msg(`${dimName(nx.w)} (mm): type the value and press Enter, or Escape to keep ${+dimValue(nx.e, nx.w).toFixed(3)} mm.`); }
 };
 $('dimok').onclick = commitDim;
