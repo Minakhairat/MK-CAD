@@ -54,6 +54,29 @@ export function bodyMaxHeight(viewportH: number, dialogTop: number, headerH: num
 }
 
 /**
+ * How much each body may keep when the bodies together are taller than the room left for them:
+ * null where nothing needs cutting, otherwise the height that child keeps. The tallest child is cut
+ * first, so a dialog with several sections keeps its short rows intact and scrolls the long one, and
+ * no child is cut below `floor` (a row shorter than that cannot show anything useful).
+ */
+export function shrinkHeights(heights: number[], available: number, floor = 60): Array<number | null> {
+  const total = heights.reduce((a, b) => a + b, 0);
+  if (total <= available) return heights.map(() => null);
+  const caps: Array<number | null> = heights.map(() => null);
+  let excess = total - available;
+  const order = heights.map((h, i) => i).sort((a, b) => heights[b] - heights[a]);
+  for (const i of order) {
+    if (excess <= 0) break;
+    const room = Math.max(0, heights[i] - floor);
+    if (room <= 0) continue;
+    const cut = Math.min(room, excess);
+    caps[i] = heights[i] - cut;
+    excess -= cut;
+  }
+  return caps;
+}
+
+/**
  * Cap every dialog's body to the window and let it scroll. Safe to call twice.
  * Returns the ids it fitted.
  */
@@ -72,19 +95,23 @@ export function installDialogFit(doc: Document = document): string[] {
     if (d.id) ids.push(d.id);
     const head = Array.from(d.children).find((c) => c.tagName === 'H5') as HTMLElement | undefined;
     const foot = Array.from(d.children).find((c) => c.classList.contains('ok')) as HTMLElement | undefined;
-    const body = Array.from(d.children).find((c) => c !== head && c !== foot) as HTMLElement | undefined;
-    if (!body) continue;
-    body.classList.add('dlgfit-body');
+    // A dialog may hold several sections between the title and the button row (Extrude has one per
+    // heading). Every one of them is a body: capping only the first left the rest pushing OK off screen.
+    const bodies = Array.from(d.children).filter((c) => c !== head && c !== foot && c.tagName !== 'H5' && !c.classList.contains('ok')) as HTMLElement[];
+    if (!bodies.length) continue;
+    bodies.forEach((b) => b.classList.add('dlgfit-body'));
     const fit = () => {
       if (view.getComputedStyle(d).display === 'none') return;
       const top = d.getBoundingClientRect().top;
       const h = (head ? head.offsetHeight : 0) + (foot ? foot.offsetHeight : 0);
-      body.style.maxHeight = `${bodyMaxHeight(view.innerHeight, top, h, 0)}px`;
-      body.scrollTop = 0;
+      const room = bodyMaxHeight(view.innerHeight, top, h, 0);
+      bodies.forEach((b) => { b.style.maxHeight = ''; });
+      const caps = shrinkHeights(bodies.map((b) => b.offsetHeight), room);
+      bodies.forEach((b, i) => { if (caps[i] !== null) b.style.maxHeight = `${caps[i]}px`; b.scrollTop = 0; });
     };
     fits.push(fit);
     new MutationObserver(fit).observe(d, { attributes: true, attributeFilter: ['class', 'style'] });
-    new MutationObserver(fit).observe(body, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+    bodies.forEach((b) => new MutationObserver(fit).observe(b, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] }));
     fit();
   }
   view.addEventListener('resize', () => fits.forEach((f) => f()));
