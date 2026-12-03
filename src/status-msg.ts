@@ -37,3 +37,21 @@ export function dialogOpenText(title: string): string {
   const t = (title ?? '').replace(/\s+/g, ' ').trim() || 'Feature';
   return `${t} dialog open. Set the values and press OK, or Cancel to leave the model as it is.`;
 }
+
+/** What Save says when the file was written in full. */
+export const saveOk = (): string => 'Saved part.cadlite.json. Your browser puts it in its download location.';
+/** What Save says when the sketch on screen could not be packed, so its dimensions and constraints are not in the file.
+ *  Save must never report a clean save while part of the work was left out. */
+export const saveSketchNotPacked = (): string => 'Saved part.cadlite.json, but the sketch you have open could not be written with its dimensions and constraints, so the file holds its shapes only. Keep this page open: the dimensions are still on screen, but they are not in the file.';
+/** Appended to the "Opened:" line when a reload left an unfinished sketch in the document. */
+export const keptSketchNote = (): string => ' An unfinished sketch is kept: continue it with Start 2D Sketch.';
+/** What the tree calls the sketch that is drawn but not yet used by a feature. */
+export const pendingSketchLabel = (hasSrc: boolean): string => (hasSrc ? 'Unfinished sketch (kept with its dimensions)' : 'Sketch (not used yet)');
+
+/** What Save says. Save must never report a clean save while the sketch's dimensions and constraints were left out:
+ *  the file would hold the shapes only, and the user would find out later. */
+export const saveText = (o: { sketchMode: boolean; shapes: number; src: unknown; detail: number }): string =>
+  o.sketchMode && o.shapes > 0 && !o.src && o.detail > 0 ? saveSketchNotPacked() : saveOk();
+
+/** The message a New Part leaves. */
+export const newDocText = (): string => 'New part started. The previous model is gone from this browser; Open a saved file to get it back.';
