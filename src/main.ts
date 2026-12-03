@@ -5,6 +5,7 @@ import { installRefMenu, RefKind } from './ref-menu';
 import { cleanFeature } from './feature-clean';
 import { cancelText } from './dialog-cancel';
 import { installDialogFit } from './dialog-fit';
+import { installTreeNames } from './tree-names';
 import { tornBy } from './dim-tear';
 import { drawWorkRefs } from './work-refs';
 import { tagShare, cleanSk, withSkIds, sketchLabel, sharedNote, installSketchReuse } from './sketch-reuse';
@@ -979,7 +980,7 @@ function tree() {
   const node = (label: string, d: number, cls: string, click?: () => void, dbl?: () => void, selected = false, fi?: number, rf?: [RefKind, number]) => {
     const n = document.createElement('div'); n.title = label; n.className = 'node' + (selected ? ' sel' : ''); n.style.setProperty('--d', String(d));
     const i = document.createElement('i'); i.className = cls; n.append(i, document.createTextNode(label));
-    if (click) n.onclick = click; if (dbl) n.ondblclick = dbl; if (fi !== undefined) treeMenu(n, fi, cls === 's', !!(features[fi] && features[fi].sup)); if (rf) refMenu(n, rf[0], rf[1]); t.append(n);
+    if (click) n.onclick = click; if (dbl) n.ondblclick = dbl; if (fi !== undefined) treeMenu(n, fi, cls === 's', !!(features[fi] && features[fi].sup), label); if (rf) refMenu(n, rf[0], rf[1]); t.append(n);
   };
   node('Part1', 0, 'p'); node(`Solid Bodies(${shown ? shown.length : features.length})`, 1, ''); node('View: Master', 1, ''); node(showSketches ? 'Sketches: shown (click to hide)' : 'Sketches: hidden (click to show)', 1, '', () => { showSketches = !showSketches; rebuild(); tree(); msg(showSketches ? 'Sketch curves are shown on the model.' : 'Sketch curves are hidden. The sketches themselves are unchanged.'); }); node('Origin', 1, 'o'); node('XY Plane', 2, ''); node('X Axis', 2, ''); node('Y Axis', 2, '');
   if (workPlanes.length) {
@@ -1861,6 +1862,8 @@ async function load(text: string) {
 }
 // Every dialog stays inside the window: title and buttons pinned, body scrolls.
 installDialogFit();
+// Long feature names end with an ellipsis and keep the whole name on the row's title.
+installTreeNames();
 (window as any).__cad = { faceAt: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => faceFromRay(new THREE.Raycaster(new THREE.Vector3(ox, oy, oz), new THREE.Vector3(dx, dy, dz).normalize())), lineDofNow: lineDofText, arcDofNow: () => { const r = arcDofText(); return r ? r.t : null; }, refImgNow: () => (refImg ? { w: refImg.w, h: refImg.h, name: refImg.name } : null), bbox: () => { const bb = new THREE.Box3(); for (const g of shown ? shown.map((x) => x.geo) : features.map((f) => f.geo)) { g.computeBoundingBox(); if (g.boundingBox) bb.union(g.boundingBox); } return [bb.min.toArray().map((v) => +v.toFixed(4)), bb.max.toArray().map((v) => +v.toFixed(4))]; }, cam: () => ({ ...cam }), sketchNow: () => JSON.parse(JSON.stringify(sketch)), serialize, load, volumes: () => (shown ? shown.map((b) => volume(b.geo)) : features.map((f) => volume(f.geo))), state: () => ({ mode, features: features.length, pending: !!pending, sel }) };
 (window as any).__cad.refStats = refStats; (window as any).__cad.picked = () => pickedOf(pending);
 (window as any).__cad.pickAt = (x: number, y: number, add = false) => pickEnt({ x, y }, add);
