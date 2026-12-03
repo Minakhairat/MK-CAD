@@ -1,6 +1,6 @@
 // Dialogs fit the window: the body scrolls, the buttons stay reachable.
 import { readFileSync } from 'node:fs';
-import { bodyMaxHeight, dialogIdsInHtml, installDialogFit } from './dialog-fit';
+import { bodyMaxHeight, dialogIdsInHtml, installDialogFit, shrinkHeights } from './dialog-fit';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const eq = (a: unknown, b: unknown, m: string) => ok(a === b, m, `got=${JSON.stringify(a)} want=${JSON.stringify(b)}`);
@@ -32,6 +32,21 @@ const nested = '<div id="outer"><div id="inner"><h5>t</h5><div class="in">x</div
 eq(JSON.stringify(dialogIdsInHtml(nested)), '["inner"]', 'only the element that holds the title is a dialog');
 const noFooter = '<div id="pp2"><h5>t</h5><div class="in"><button>Cancel</button></div></div>';
 eq(JSON.stringify(dialogIdsInHtml(noFooter)), '["pp2"]', 'a dialog whose buttons live in its body is still fitted');
+
+
+// A dialog can hold several sections between its title and its buttons (Extrude has one per heading).
+// The room is shared out by cutting the tallest section first, so short rows stay whole.
+eq(JSON.stringify(shrinkHeights([19, 32, 199], 276)), '[null,null,null]', 'sections that fit are left alone');
+const extrude = shrinkHeights([19, 32, 19, 199, 19, 52, 0, 19], 276);
+ok(extrude[3] === 116, 'the tallest section gives up the overflow', `got=${extrude[3]}`);
+ok(extrude.filter((c) => c !== null).length === 1, 'the other sections keep their height');
+const before = [19, 32, 19, 199, 19, 52, 0, 19];
+eq(extrude.reduce<number>((a, c, i) => a + (c === null ? before[i] : c), 0), 276, 'the sections together take exactly the room');
+const two = shrinkHeights([300, 300], 200);
+ok(two[0] === 60 && two[1] === 140, 'two tall sections share the cut, tallest first', `got=${JSON.stringify(two)}`);
+const floored = shrinkHeights([100], 50, 60);
+ok(floored[0] === 60, 'a section is never cut below the floor', `got=${JSON.stringify(floored)}`);
+eq(JSON.stringify(shrinkHeights([], 100)), '[]', 'a dialog with no sections needs no caps');
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} dialog-fit test(s) FAILED`); process.exit(1); }
