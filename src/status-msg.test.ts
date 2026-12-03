@@ -1,5 +1,5 @@
 // A command click says what it did: the tool that was picked, or the dialog that was cancelled.
-import { toolMessage, modCancelText, dialogOpenText, labelOf } from './status-msg';
+import { toolMessage, modCancelText, dialogOpenText, labelOf, saveOk, saveSketchNotPacked, saveText, keptSketchNote, pendingSketchLabel, newDocText } from './status-msg';
 const log: string[] = []; let fails = 0;
 const ok = (c: boolean, m: string, extra = '') => { log.push(`${c ? 'PASS' : 'FAIL'} ${m}${extra ? ' ' + extra : ''}`); if (!c) fails++; };
 const eq = (a: unknown, b: unknown, m: string) => ok(a === b, m, `got=${JSON.stringify(a)} want=${JSON.stringify(b)}`);
@@ -32,6 +32,26 @@ eq(labelOf([{ tag: 'svg', nodeType: 1, text: 'R' }, { tag: 'SPAN', nodeType: 1, 
 eq(labelOf([{ tag: '', nodeType: 3, text: ' Line ' }, { tag: '', nodeType: 3, text: 'chain' }]), 'Line chain', 'the button\'s own text nodes are joined and trimmed');
 eq(labelOf([{ tag: 'svg', nodeType: 1, text: '4.0' }]), '', 'a button with only an icon has no name');
 eq(toolMessage(labelOf(dimBtn), 'Dimension: click a line, circle, arc or rectangle edge, then type the value'), 'Dimension: click a line, circle, arc or rectangle edge, then type the value.', 'the dimension message names the tool, not the glyph');
+
+// Save must never claim more than it stored.
+const full = saveText({ sketchMode: false, shapes: 0, src: null, detail: 0 });
+eq(full, saveOk(), 'a model save says the file was saved');
+eq(saveText({ sketchMode: true, shapes: 3, src: { ents: [] }, detail: 2 }), saveOk(), 'a sketch that packed with its dimensions is a clean save');
+eq(saveText({ sketchMode: true, shapes: 3, src: null, detail: 0 }), saveOk(), 'a sketch with no dimensions or constraints has nothing to lose, so the save is clean');
+eq(saveText({ sketchMode: true, shapes: 3, src: null, detail: 2 }), saveSketchNotPacked(), 'a sketch whose dimensions could not be packed gets the honest message, not a clean save');
+eq(saveText({ sketchMode: false, shapes: 0, src: null, detail: 2 }), saveOk(), 'a part save is a clean save whatever is left over');
+ok(!/^Saved part\.cadlite\.json\.$/.test(saveSketchNotPacked()), 'the not-packed message never reads as a plain success');
+ok(/dimensions/.test(saveSketchNotPacked()) && /constraints/.test(saveSketchNotPacked()), 'the not-packed message names what is missing');
+ok(/not in the file/.test(saveSketchNotPacked()), 'the not-packed message says the dimensions are not in the file');
+ok(/Keep this page open/.test(saveSketchNotPacked()), 'the not-packed message says where the dimensions still are');
+
+// A kept unfinished sketch is visible after a reload.
+ok(keptSketchNote().startsWith(' '), 'the note appends cleanly to the Opened line');
+ok(/unfinished sketch/i.test(keptSketchNote()) && /Start 2D Sketch/.test(keptSketchNote()), 'the note says a sketch is waiting and how to continue it');
+eq(pendingSketchLabel(true), 'Unfinished sketch (kept with its dimensions)', 'the tree says the kept sketch still has its dimensions');
+eq(pendingSketchLabel(false), 'Sketch (not used yet)', 'a sketch drawn in this session keeps the plain label');
+ok(!/not used yet/.test(pendingSketchLabel(true)), 'a kept sketch is never labelled as if it were brand new');
+ok(/New part/.test(newDocText()) && /Open a saved file/.test(newDocText()), 'New Part says the old model is gone and how to get it back');
 
 console.log(log.join('\n'));
 if (fails) { console.error(`${fails} status-msg test(s) FAILED`); process.exit(1); }
