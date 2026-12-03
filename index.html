@@ -117,6 +117,7 @@ canvas{position:absolute;inset:0 0 22px 0;width:100%;height:calc(100% - 22px);di
 #pp,#dlg,#mdlg,#xdlg,#wadlg{position:fixed!important;left:8px!important;top:8px!important;width:min(420px,calc(100vw - 16px))!important;max-height:calc(100vh - 16px)!important;overflow:auto}
 #boxdlg,#phys{top:8px!important;width:min(420px,calc(100vw - 16px))!important;min-width:0!important;max-height:calc(100vh - 16px)!important;overflow:auto}
 #nav{top:8px!important;max-height:calc(100% - 16px)!important}
+#numpad{padding:3px 4px calc(3px + env(safe-area-inset-bottom))}#numpad button{height:30px;font-size:15px}
 }
 /* The number keypad sits on top of the bottom of a phone screen: a dialog or panel open at the same time ends above it. */
 body.padopen #pp,body.padopen #dlg,body.padopen #mdlg,body.padopen #xdlg,body.padopen #wadlg,body.padopen #boxdlg,body.padopen #phys{max-height:calc(100vh - 220px);overflow:auto}
