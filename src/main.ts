@@ -15,7 +15,7 @@ import { packSrc, unpackSrc } from './snap-src';
 import { ppDist, ppAnchor, ppText, endPoint, pickEnd, type Seg } from './dim-pts';
 import { isRefDim, drivingDims, heldByDrivingDim } from './dim-ref';
 import { dimValue, dimName, primaryDims, dimAnchor, dimText, DimW } from './dim-label';
-import { dropDim } from './dim-delete';
+import { dropDim, sameDim } from './dim-delete';
 import { panelCss } from './ui-css';
 import { angleAnchor, angleArcPoints, angleAtDeg, angleText, angDimFor } from './dim-angle';
 import { boxTop } from './dim-box';
@@ -747,7 +747,7 @@ const commitDim = async () => {
   if (!dimTarget) return; ck(); const inp = $<HTMLInputElement>('dimin'); const t = dimTarget; // record the sketch as it was, so the dimension can be undone
   if (t.w === 'pp' && t.e2) { // a distance between two picked points, held by the pdist constraint
     const p1 = endPoint(t.e as unknown as Seg, t.ea ?? 0), p2 = endPoint(t.e2 as unknown as Seg, t.eb ?? 0), d0 = ppDist(p1, p2);
-    if ($<HTMLInputElement>('dimref').checked) { const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb); if (exd) exd.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, ref: true, ea: t.ea, eb: t.eb }); closeDimBox(); ck(); props(); draw(); msg(`Reference distance ${ppText(d0, true)}: it reads the sketch and changes nothing.`); return; }
+    if ($<HTMLInputElement>('dimref').checked) { const exd = dims.find((d) => sameDim(d, t)); if (exd) exd.ref = true; else dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, ref: true, ea: t.ea, eb: t.eb }); closeDimBox(); ck(); props(); draw(); msg(`Reference distance ${ppText(d0, true)}: it reads the sketch and changes nothing.`); return; }
     let dv: number; try { dv = evalExpr(inp.value, resolveParams(params)); } catch (er2) { msg((er2 as Error).message); return; }
     if (!(dv > 0)) { msg('A distance must be more than 0. Nothing changed.'); return; }
     const snapP = JSON.stringify(fullSnap()); const hlP = hist.length;
@@ -755,7 +755,7 @@ const commitDim = async () => {
     cons.push({ k: 'pdist' as never, l: t.e as unknown as L, m: t.e2 as unknown as L, v: dv, ea: t.ea, eb: t.eb });
     try { await solveAll(sketch.filter((en) => en.t === 'line') as L[], cons); }
     catch (erP) { restoreSrc(JSON.parse(snapP)); hist.length = Math.min(hist.length, hlP); closeDimBox(); props(); draw(); msg('Distance refused: ' + (erP as Error).message + ' Nothing changed.'); return; }
-    const exd = dims.find((d) => d.e === t.e && d.e2 === t.e2 && d.ea === t.ea && d.eb === t.eb);
+    const exd = dims.find((d) => sameDim(d, t));
     if (!exd) dims.push({ e: t.e, e2: t.e2, w: 'pp', pos: t.pos, v: dv, ea: t.ea, eb: t.eb }); else { exd.v = dv; delete exd.ref; }
     closeDimBox(); ck(); props(); draw();
     msg(`Distance set: ${ppText(dv)} mm between the two points.`); return;
